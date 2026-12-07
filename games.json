@@ -1,0 +1,28 @@
+{
+  "games": [
+    {
+      "id": "letter-grid",
+      "name": "Letter Grid",
+      "emoji": "🔤",
+      "description": "Shake a grid of letter dice, start the timer and race to find words by chaining neighbouring letters. Play with pen and paper, or type your words to check them on the board.",
+      "path": "games/letter-grid/",
+      "rules": "games/letter-grid/rules.html",
+      "tags": ["party", "words", "speed", "pen & paper"],
+      "players": "1+",
+      "minutes": "3–5",
+      "added": "2026-12-07"
+    },
+    {
+      "id": "number-grid",
+      "name": "Number Grid",
+      "emoji": "🔢",
+      "description": "A grid of 0–9 dice. Chain neighbouring digits and join them with + − × ÷ to build true equations before time runs out. Pen and paper, or check your equations online.",
+      "path": "games/number-grid/",
+      "rules": "games/number-grid/rules.html",
+      "tags": ["party", "math", "speed", "pen & paper"],
+      "players": "1+",
+      "minutes": "3–5",
+      "added": "2026-12-07"
+    }
+  ]
+}

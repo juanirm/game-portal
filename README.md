@@ -1,0 +1,54 @@
+# 🎲 Game Portal
+
+A small collection of simple web games, mostly **shared boards for playing at the table with pen and paper**. Everything is static HTML, CSS and JavaScript: no build step, no backend. It's served with GitHub Pages.
+
+**Play:** https://juanirm.github.io/game-portal/
+
+## Games
+
+| Game | Tags | What it is |
+| --- | --- | --- |
+| 🔤 [Letter Grid](games/letter-grid/) | party, words, speed, pen & paper | Find words by chaining neighbouring letter dice. English and Spanish dice. |
+| 🔢 [Number Grid](games/number-grid/) | party, math, speed, pen & paper | Chain neighbouring 0–9 dice into true equations with + − × ÷. |
+
+Each game has a **How to play** button, both on the portal and inside the game.
+
+## Features
+
+- Search by name, description or tag, and filter by tag (`?q=` and `?tag=` links work).
+- Big, readable board with a fullscreen mode for a TV or laptop.
+- Board stays hidden until **Start**, then a timer runs and beeps at the end.
+- **Copy board link** shares the exact same board, so remote players can play over a call.
+- Optional online play: type words/equations to check them against the board and keep score.
+
+## Adding a game
+
+1. Create a folder `games/<your-game-id>/` with an `index.html` (the game) and a `rules.html` (an HTML fragment with the instructions; no `<html>` or `<body>`).
+2. Add an entry to [`games.json`](games.json):
+
+   ```json
+   {
+     "id": "your-game-id",
+     "name": "Your Game",
+     "emoji": "🃏",
+     "description": "One or two sentences shown on the card and used by search.",
+     "path": "games/your-game-id/",
+     "rules": "games/your-game-id/rules.html",
+     "tags": ["party", "cards"],
+     "players": "2–6",
+     "minutes": "10",
+     "added": "2026-12-07"
+   }
+   ```
+
+   New tags show up as filters automatically.
+3. **Dice-grid games** can reuse the shared engine in [`shared/board.js`](shared/board.js) (board, timer, share link, fullscreen, rules dialog and answer checking). See [`games/number-grid/game.js`](games/number-grid/game.js) for a compact example: you provide `roll()` to generate the dice and `check()` to validate an answer.
+
+## Running locally
+
+The portal loads `games.json` with `fetch`, so open it through a local server rather than as a file:
+
+```sh
+python3 -m http.server 8000
+# then visit http://localhost:8000
+```

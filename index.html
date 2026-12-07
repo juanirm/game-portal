@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Portal</title>
+  <meta name="description" content="Simple web games and shared boards for playing with pen and paper.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">
+  <link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+  <header class="hero">
+    <h1>🎲 Game Portal</h1>
+    <p>Simple games for the table. Put the board on a screen, grab pen and paper, and play.</p>
+  </header>
+
+  <main>
+    <div class="controls">
+      <label class="search">
+        <span class="visually-hidden">Search games</span>
+        <input id="search" type="search" placeholder="Search games, e.g. math, words, speed…" autocomplete="off">
+      </label>
+      <div id="tags" class="tags" role="group" aria-label="Filter by tag"></div>
+    </div>
+
+    <p id="count" class="count" aria-live="polite"></p>
+    <section id="games" class="grid"></section>
+    <p id="empty" class="empty" hidden>No games match. Try another word or tag.</p>
+  </main>
+
+  <dialog id="rules-dialog" aria-labelledby="rules-title">
+    <div class="dialog-head">
+      <h2 id="rules-title">How to play</h2>
+      <button class="icon-btn" id="rules-close" aria-label="Close">✕</button>
+    </div>
+    <div id="rules-body" class="rules"></div>
+    <div class="dialog-foot"><a id="rules-play" class="btn primary" href="#">Play</a></div>
+  </dialog>
+
+  <footer>Want to add a game? See the <a href="https://github.com/juanirm/game-portal#adding-a-game">README</a>.</footer>
+
+  <script src="assets/portal.js"></script>
+</body>
+</html>
