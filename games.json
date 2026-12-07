@@ -2,9 +2,19 @@
   "games": [
     {
       "id": "letter-grid",
-      "name": "Letter Grid",
+      "name": {
+        "en": "Letter Grid",
+        "es": "Cuadrícula de letras",
+        "de": "Buchstabengitter",
+        "fr": "Grille de lettres"
+      },
       "emoji": "🔤",
-      "description": "Shake a grid of letter dice, start the timer and race to find words by chaining neighbouring letters. Play with pen and paper, or type your words to check them on the board.",
+      "description": {
+        "en": "Shake a grid of letter dice, start the timer and race to find words by chaining neighbouring letters. Play with pen and paper, or type your words to check them on the board.",
+        "es": "Agita una cuadrícula de dados con letras, pon el reloj en marcha y encuentra palabras uniendo letras vecinas. Juega con lápiz y papel, o escribe tus palabras para comprobarlas en el tablero.",
+        "de": "Schüttle ein Gitter aus Buchstabenwürfeln, starte die Uhr und finde Wörter aus benachbarten Buchstaben. Mit Stift und Papier spielen oder Wörter eintippen und auf dem Brett prüfen.",
+        "fr": "Secouez une grille de dés à lettres, lancez le chrono et trouvez des mots en reliant des lettres voisines. Jouez avec papier et crayon, ou tapez vos mots pour les vérifier sur le plateau."
+      },
       "path": "games/letter-grid/",
       "rules": "games/letter-grid/rules.html",
       "tags": ["party", "words", "speed", "pen & paper"],
@@ -14,9 +24,19 @@
     },
     {
       "id": "number-grid",
-      "name": "Number Grid",
+      "name": {
+        "en": "Number Grid",
+        "es": "Cuadrícula de números",
+        "de": "Zahlengitter",
+        "fr": "Grille de chiffres"
+      },
       "emoji": "🔢",
-      "description": "A grid of 0–9 dice. Chain neighbouring digits and join them with + − × ÷ to build true equations before time runs out. Pen and paper, or check your equations online.",
+      "description": {
+        "en": "A grid of 0–9 dice. Chain neighbouring digits and join them with + − × ÷ to build true equations before time runs out. Pen and paper, or check your equations online.",
+        "es": "Una cuadrícula de dados del 0 al 9. Une dígitos vecinos con + − × ÷ para formar ecuaciones verdaderas antes de que se acabe el tiempo. Con lápiz y papel, o comprueba tus ecuaciones en línea.",
+        "de": "Ein Gitter aus Würfeln von 0 bis 9. Verbinde benachbarte Ziffern mit + − × ÷ zu wahren Gleichungen, bevor die Zeit abläuft. Mit Stift und Papier oder online prüfen.",
+        "fr": "Une grille de dés de 0 à 9. Reliez des chiffres voisins avec + − × ÷ pour former des égalités justes avant la fin du temps. Avec papier et crayon, ou vérifiez vos égalités en ligne."
+      },
       "path": "games/number-grid/",
       "rules": "games/number-grid/rules.html",
       "tags": ["party", "math", "speed", "pen & paper"],

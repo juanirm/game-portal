@@ -35,6 +35,11 @@ body {
 }
 .topbar a { color: var(--ink); text-decoration: none; }
 .topbar h1 { margin: 0; font-size: 1.2rem; }
+.topbar-right { display: flex; gap: .5rem; align-items: center; }
+.lang-select {
+  font-size: .95rem; padding: .45rem .5rem; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
 .layout {
   display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1rem;
   padding: 1rem; max-width: 1400px; margin: 0 auto;
@@ -43,7 +48,8 @@ body {
 @media (max-width: 520px) {
   .topbar { padding: .5rem .75rem; }
   .topbar h1 { font-size: 1rem; }
-  .topbar .btn { padding: .4rem .6rem; font-size: .9rem; }
+  .topbar .btn, .topbar .lang-select { padding: .4rem .5rem; font-size: .85rem; }
+  .topbar { flex-wrap: wrap; }
   .board-wrap { width: 100%; }
 }
 

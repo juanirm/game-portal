@@ -4,7 +4,7 @@
 // A game calls DiceGrid.create({...}) with:
 //   title, rulesUrl, sizes [4,5,...], defaultSize, minutes [..], defaultMinutes,
 //   roll(rng, size)            -> array of size*size face strings
-//   trace(text)                -> the string of faces the answer must follow on the board
+//   trace(text, variant)       -> the string of faces the answer must follow on the board
 //   check(text, path, grid, size, found) -> { ok, msg, points, key, label }
 //   minLength(size)            -> shortest valid trace (in characters of the face string)
 //   entryLabel, entryPlaceholder, entryHint
@@ -91,6 +91,7 @@
   }
 
   function create(game) {
+    const t = I18N.t;
     // ---- State, read from the link so boards can be shared ----
     const hash = new URLSearchParams(location.hash.slice(1));
     const state = {
@@ -98,7 +99,7 @@
       size: Number(hash.get("n")) || game.defaultSize,
       minutes: Number(hash.get("t")) || game.defaultMinutes,
       turn: hash.get("r") === "1",
-      variant: hash.get("v") || (game.variants ? game.variants[0].id : ""),
+      variant: hash.get("v") || (game.variants ? (game.variants.find((v) => v.id === I18N.lang) || game.variants[0]).id : ""),
       grid: [], turns: [],
       timeLeft: 0, timerId: null, phase: "ready", // ready | running | paused | done
       found: [],
@@ -107,28 +108,28 @@
 
     // ---- Markup ----
     const timerEl = el("div", { class: "timer", role: "timer", "aria-live": "off" });
-    const boardEl = el("div", { class: "board", "aria-label": "Game board" });
-    const coverText = el("div", {}, "Board hidden");
-    const coverBtn = el("button", { class: "btn primary big", onclick: start }, "Start");
+    const boardEl = el("div", { class: "board", "aria-label": t("gameBoard") });
+    const coverText = el("div", {}, t("boardHidden"));
+    const coverBtn = el("button", { class: "btn primary big", onclick: start }, t("start"));
     const cover = el("div", { class: "cover" }, coverText, coverBtn,
-      el("div", { class: "hint" }, "Press Start to reveal the board and run the timer."));
+      el("div", { class: "hint" }, t("pressStart")));
     const wrap = el("div", { class: "board-wrap" }, boardEl, cover);
     wrap.style.containerType = "inline-size";
 
-    const startBtn = el("button", { class: "btn primary", onclick: toggle }, "Start");
-    const newBtn = el("button", { class: "btn", onclick: () => newBoard(true) }, "🎲 New board");
-    const fsBtn = el("button", { class: "btn", onclick: present }, "⛶ Fullscreen");
+    const startBtn = el("button", { class: "btn primary", onclick: toggle }, t("startBtn"));
+    const newBtn = el("button", { class: "btn", onclick: () => newBoard(true) }, t("newBoard"));
+    const fsBtn = el("button", { class: "btn", onclick: present }, t("fullscreen"));
     const stage = el("section", { class: "stage" }, timerEl, wrap,
       el("div", { class: "buttons" }, startBtn, newBtn, fsBtn));
 
     const sizeSel = el("select", { onchange: () => { state.size = Number(sizeSel.value); newBoard(true); } },
       ...game.sizes.map((n) => el("option", { value: n }, `${n} × ${n}`)));
     const minSel = el("select", { onchange: () => { state.minutes = Number(minSel.value); resetTimer(); syncHash(); } },
-      ...game.minutes.map((m) => el("option", { value: m }, `${m} min`)));
+      ...game.minutes.map((m) => el("option", { value: m }, `${m} ${t("min")}`)));
     const turnBox = el("input", { type: "checkbox", onchange: () => { state.turn = turnBox.checked; render(); syncHash(); } });
-    const settings = el("div", { class: "panel" }, el("h2", {}, "Settings"),
-      el("label", { class: "field" }, "Board size", sizeSel),
-      el("label", { class: "field" }, "Timer", minSel));
+    const settings = el("div", { class: "panel" }, el("h2", {}, t("settings")),
+      el("label", { class: "field" }, t("boardSize"), sizeSel),
+      el("label", { class: "field" }, t("timer"), minSel));
     let variantSel;
     if (game.variants) {
       variantSel = el("select", { onchange: () => { state.variant = variantSel.value; newBoard(true); } },
@@ -136,10 +137,10 @@
       settings.append(el("label", { class: "field" }, game.variantLabel || "Dice", variantSel));
     }
     settings.append(
-      el("label", { class: "field" }, "Turn dice randomly", turnBox),
-      el("p", { class: "hint" }, "Share this board: everyone who opens the link sees the same dice, wherever they are."),
+      el("label", { class: "field" }, t("turnDice"), turnBox),
+      el("p", { class: "hint" }, t("shareHint")),
       el("div", { class: "buttons", style: "justify-content:flex-start;margin-top:.5rem" },
-        el("button", { class: "btn", onclick: share }, "🔗 Copy board link")));
+        el("button", { class: "btn", onclick: share }, t("copyLink"))));
 
     const input = el("input", { type: "text", placeholder: game.entryPlaceholder, autocomplete: "off",
       autocapitalize: "characters", spellcheck: "false", "aria-label": game.entryLabel });
@@ -147,25 +148,26 @@
     const list = el("ul", { class: "found" });
     const scoreEl = el("span", { class: "score" }, "0");
     const form = el("form", { class: "entry", onsubmit: (e) => { e.preventDefault(); submit(); } },
-      input, el("button", { class: "btn primary", type: "submit" }, "Check"));
-    input.addEventListener("input", () => highlight(findPath(state.grid, state.size, game.trace(input.value))));
+      input, el("button", { class: "btn primary", type: "submit" }, t("check")));
+    input.addEventListener("input", () => highlight(findPath(state.grid, state.size, game.trace(input.value, state.variant))));
     const play = el("div", { class: "panel" },
-      el("h2", { style: "display:flex;justify-content:space-between" }, "Play online ", el("span", {}, "Score: ", scoreEl)),
+      el("h2", { style: "display:flex;justify-content:space-between" }, t("playOnline") + " ", el("span", {}, t("score") + ": ", scoreEl)),
       form, feedback, el("p", { class: "hint" }, game.entryHint), list);
 
     const side = el("aside", { class: "side" }, settings, play);
 
     const rulesBody = el("div", { class: "rules" });
-    const dialog = el("dialog", { "aria-label": "How to play" },
-      el("div", { class: "dialog-head" }, el("h2", {}, "How to play"),
-        el("button", { class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, "✕")),
+    const dialog = el("dialog", { "aria-label": t("howToPlay") },
+      el("div", { class: "dialog-head" }, el("h2", {}, t("howToPlay")),
+        el("button", { class: "icon-btn", "aria-label": t("close"), onclick: () => dialog.close() }, "✕")),
       rulesBody);
     dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
 
     const topbar = el("header", { class: "topbar" },
-      el("a", { href: "../../" }, "← All games"),
+      el("a", { href: "../../" }, t("allGames")),
       el("h1", {}, game.title),
-      el("button", { class: "btn", onclick: openRules }, "📖 How to play"));
+      el("div", { class: "topbar-right" }, I18N.selector(),
+        el("button", { class: "btn", onclick: openRules }, "📖 " + t("howToPlay"))));
 
     document.body.append(topbar, el("main", { class: "layout" }, stage, side), dialog);
 
@@ -206,10 +208,10 @@
       timerEl.textContent = fmt(state.timeLeft);
       timerEl.classList.toggle("low", state.phase === "running" && state.timeLeft <= 10);
       timerEl.classList.toggle("done", state.phase === "done");
-      startBtn.textContent = { ready: "▶ Start", running: "⏸ Pause", paused: "▶ Resume", done: "↺ Restart timer" }[state.phase];
+      startBtn.textContent = { ready: t("startBtn"), running: t("pause"), paused: t("resumeBtn"), done: t("restart") }[state.phase];
       cover.hidden = state.phase === "running" || state.phase === "done";
-      coverText.textContent = state.phase === "paused" ? "Paused" : "Board hidden";
-      coverBtn.textContent = state.phase === "paused" ? "Resume" : "Start";
+      coverText.textContent = state.phase === "paused" ? t("paused") : t("boardHidden");
+      coverBtn.textContent = state.phase === "paused" ? t("resume") : t("start");
     }
     function resetTimer() {
       clearInterval(state.timerId);
@@ -230,7 +232,7 @@
           state.phase = "done";
           beep();
           feedback.className = "feedback";
-          feedback.textContent = "⏰ Time's up! Pens down.";
+          feedback.textContent = t("timesUp");
         }
         drawTimer();
       }, 250);
@@ -264,16 +266,16 @@
     function submit() {
       const text = input.value.trim();
       if (!text) return;
-      const t = game.trace(text);
-      const path = findPath(state.grid, state.size, t);
-      const res = path ? game.check(text, path, state.grid, state.size, state.found)
-                       : { ok: false, msg: "Not on the board: the dice must touch, in order, each used once." };
-      if (path && t.length < game.minLength(state.size) && res.ok) {
+      const traced = game.trace(text, state.variant);
+      const path = findPath(state.grid, state.size, traced);
+      const res = path ? game.check(text, path, state.grid, state.size, state.found, state.variant)
+                       : { ok: false, msg: t("notOnBoard") };
+      if (path && traced.length < game.minLength(state.size) && res.ok) {
         res.ok = false;
         res.msg = game.tooShort(state.size);
       }
       if (res.ok && state.found.some((f) => f.key === res.key)) {
-        res.ok = false; res.msg = "Already found.";
+        res.ok = false; res.msg = t("alreadyFound");
       }
       feedback.className = "feedback " + (res.ok ? "ok" : "bad");
       feedback.textContent = res.ok ? `✓ ${res.label} (+${res.points})` : "✗ " + res.msg;
@@ -287,7 +289,7 @@
     function drawFound() {
       scoreEl.textContent = state.found.reduce((s, f) => s + f.points, 0);
       list.replaceChildren(...state.found.map((f) =>
-        el("li", { onclick: () => highlight(f.path), title: "Show on board" },
+        el("li", { onclick: () => highlight(f.path), title: t("showOnBoard") },
           el("span", {}, f.label), el("span", {}, "+" + f.points))));
     }
 
@@ -296,9 +298,9 @@
       try {
         await navigator.clipboard.writeText(location.href);
         feedback.className = "feedback ok";
-        feedback.textContent = "Link copied. Send it to the other players.";
+        feedback.textContent = t("linkCopied");
       } catch (e) {
-        prompt("Copy this link:", location.href);
+        prompt(t("copyPrompt"), location.href);
       }
     }
 
@@ -307,6 +309,8 @@
       const elx = document.documentElement;
       if (elx.requestFullscreen) elx.requestFullscreen().catch(() => {});
     }
+    // A pasted board link in the same tab only changes the hash: load that board.
+    window.addEventListener("hashchange", () => location.reload());
     document.addEventListener("fullscreenchange", () => {
       if (!document.fullscreenElement) document.body.classList.remove("presenting");
     });
@@ -322,9 +326,9 @@
     async function openRules() {
       dialog.showModal();
       if (rulesLoaded) return;
-      rulesBody.textContent = "Loading…";
-      try { rulesBody.innerHTML = await (await fetch(game.rulesUrl)).text(); rulesLoaded = true; }
-      catch (e) { rulesBody.textContent = "Could not load the instructions."; }
+      rulesBody.textContent = t("loading");
+      try { rulesBody.innerHTML = await I18N.fetchLocalized(game.rulesUrl); rulesLoaded = true; }
+      catch (e) { rulesBody.textContent = t("rulesError"); }
     }
 
     sizeSel.value = state.size;
@@ -332,7 +336,7 @@
     turnBox.checked = state.turn;
     if (variantSel) variantSel.value = state.variant;
     newBoard(false);
-    document.title = game.title + " · Game Portal";
+    document.title = game.title.replace(/^\S+\s/, "") + " · " + t("portalTitle");
   }
 
   window.DiceGrid = { create, findPath, mulberry32, shuffle };

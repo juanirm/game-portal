@@ -8,13 +8,14 @@ A small collection of simple web games, mostly **shared boards for playing at th
 
 | Game | Tags | What it is |
 | --- | --- | --- |
-| 🔤 [Letter Grid](games/letter-grid/) | party, words, speed, pen & paper | Find words by chaining neighbouring letter dice. English and Spanish dice. |
+| 🔤 [Letter Grid](games/letter-grid/) | party, words, speed, pen & paper | Find words by chaining neighbouring letter dice. English, Spanish, German and French dice. |
 | 🔢 [Number Grid](games/number-grid/) | party, math, speed, pen & paper | Chain neighbouring 0–9 dice into true equations with + − × ÷. |
 
 Each game has a **How to play** button, both on the portal and inside the game.
 
 ## Features
 
+- Available in English (default), Spanish, German and French, with a language selector on every page (`?lang=es` links work too).
 - Search by name, description or tag, and filter by tag (`?q=` and `?tag=` links work).
 - Big, readable board with a fullscreen mode for a TV or laptop.
 - Board stays hidden until **Start**, then a timer runs and beeps at the end.
@@ -23,7 +24,7 @@ Each game has a **How to play** button, both on the portal and inside the game.
 
 ## Adding a game
 
-1. Create a folder `games/<your-game-id>/` with an `index.html` (the game) and a `rules.html` (an HTML fragment with the instructions; no `<html>` or `<body>`).
+1. Create a folder `games/<your-game-id>/` with an `index.html` (the game) and a `rules.html` (an HTML fragment with the instructions; no `<html>` or `<body>`). Add `rules.es.html`, `rules.de.html` and `rules.fr.html` for translations; English is shown when one is missing.
 2. Add an entry to [`games.json`](games.json):
 
    ```json
@@ -41,8 +42,12 @@ Each game has a **How to play** button, both on the portal and inside the game.
    }
    ```
 
-   New tags show up as filters automatically.
+   New tags show up as filters automatically. `name` and `description` can be a plain string or one per language (`{"en": "...", "es": "...", "de": "...", "fr": "..."}`); English is used when a language is missing.
 3. **Dice-grid games** can reuse the shared engine in [`shared/board.js`](shared/board.js) (board, timer, share link, fullscreen, rules dialog and answer checking). See [`games/number-grid/game.js`](games/number-grid/game.js) for a compact example: you provide `roll()` to generate the dice and `check()` to validate an answer.
+
+## Translations
+
+Interface text lives in [`shared/i18n.js`](shared/i18n.js). To add a language, add it to `LANGS` and add a block of strings; any missing string falls back to English.
 
 ## Running locally
 

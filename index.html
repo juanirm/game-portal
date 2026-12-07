@@ -10,14 +10,15 @@
 </head>
 <body>
   <header class="hero">
-    <h1>🎲 Game Portal</h1>
-    <p>Simple games for the table. Put the board on a screen, grab pen and paper, and play.</p>
+    <div id="lang" class="lang"></div>
+    <h1>🎲 <span id="portal-title">Game Portal</span></h1>
+    <p id="tagline">Simple games for the table. Put the board on a screen, grab pen and paper, and play.</p>
   </header>
 
   <main>
     <div class="controls">
       <label class="search">
-        <span class="visually-hidden">Search games</span>
+        <span class="visually-hidden" id="search-label">Search games</span>
         <input id="search" type="search" placeholder="Search games, e.g. math, words, speed…" autocomplete="off">
       </label>
       <div id="tags" class="tags" role="group" aria-label="Filter by tag"></div>
@@ -37,8 +38,9 @@
     <div class="dialog-foot"><a id="rules-play" class="btn primary" href="#">Play</a></div>
   </dialog>
 
-  <footer>Want to add a game? See the <a href="https://github.com/juanirm/game-portal#adding-a-game">README</a>.</footer>
+  <footer><span id="footer-text">Want to add a game? See the</span> <a href="https://github.com/juanirm/game-portal#adding-a-game">README</a>.</footer>
 
+  <script src="shared/i18n.js"></script>
   <script src="assets/portal.js"></script>
 </body>
 </html>

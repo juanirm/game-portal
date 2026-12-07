@@ -1,0 +1,273 @@
+// Site-wide language support. English is the default; the choice is remembered
+// in localStorage and can be forced with ?lang=xx in any link.
+(function () {
+  "use strict";
+  const LANGS = { en: "English", es: "Español", de: "Deutsch", fr: "Français" };
+
+  const S = {
+    en: {
+      portalTitle: "Game Portal",
+      tagline: "Simple games for the table. Put the board on a screen, grab pen and paper, and play.",
+      search: "Search games, e.g. math, words, speed…",
+      searchLabel: "Search games",
+      filterLabel: "Filter by tag",
+      all: "All",
+      count: (n, t) => `${n} of ${t} game${t === 1 ? "" : "s"}`,
+      empty: "No games match. Try another word or tag.",
+      howToPlay: "How to play",
+      howToPlayGame: (g) => `How to play ${g}`,
+      play: "Play",
+      players: "players",
+      min: "min",
+      footer: "Want to add a game? See the",
+      loading: "Loading…",
+      loadError: "Could not load the game list.",
+      rulesError: "Could not load the instructions.",
+      close: "Close",
+      language: "Language",
+      tags: { party: "party", math: "math", words: "words", speed: "speed", "pen & paper": "pen & paper" },
+
+      allGames: "← All games",
+      start: "Start", startBtn: "▶ Start", pause: "⏸ Pause", resume: "Resume", resumeBtn: "▶ Resume", restart: "↺ Restart timer",
+      newBoard: "🎲 New board", fullscreen: "⛶ Fullscreen",
+      settings: "Settings", boardSize: "Board size", timer: "Timer", turnDice: "Turn dice randomly",
+      shareHint: "Share this board: everyone who opens the link sees the same dice, wherever they are.",
+      copyLink: "🔗 Copy board link", linkCopied: "Link copied. Send it to the other players.", copyPrompt: "Copy this link:",
+      playOnline: "Play online", score: "Score", check: "Check",
+      boardHidden: "Board hidden", paused: "Paused", pressStart: "Press Start to reveal the board and run the timer.",
+      timesUp: "⏰ Time's up! Pens down.",
+      notOnBoard: "Not on the board: the dice must touch, in order, each used once.",
+      alreadyFound: "Already found.", showOnBoard: "Show on board", gameBoard: "Game board",
+
+      lgTitle: "Letter Grid", lgDice: "Letters",
+      lgLabel: "Type a word", lgPlaceholder: "Type a word and press Enter",
+      lgHint: "The board checks that the word can be traced. It does not know every word, so the table judges whether it's real.",
+      lgShort: (n) => `Words need at least ${n} letters on this board.`,
+
+      ngTitle: "Number Grid",
+      ngLabel: "Type an equation", ngPlaceholder: "e.g. 3+4=7 or 12/4=3",
+      ngHint: "Type the digits in the order you trace them, with + - * / and = between. Use x or * to multiply and / to divide.",
+      ngShort: "Use at least 3 dice.",
+      ngDivZero: "You can't divide by zero.",
+      ngBadChar: (c) => `"${c}" isn't allowed. Use digits, + − × ÷, brackets and =.`,
+      ngEnds: "The equation ends too early.",
+      ngBracket: "A bracket isn't closed.",
+      ngNumber: "Put a number between every two signs.",
+      ngPlace: "Something is out of place in the equation.",
+      ngEquals: "An equation needs an = sign.",
+      ngNotEqual: "The two sides aren't equal.",
+    },
+    es: {
+      portalTitle: "Portal de juegos",
+      tagline: "Juegos sencillos para la mesa. Pon el tablero en una pantalla, toma lápiz y papel, y a jugar.",
+      search: "Busca juegos, p. ej. mates, palabras, rapidez…",
+      searchLabel: "Buscar juegos",
+      filterLabel: "Filtrar por etiqueta",
+      all: "Todos",
+      count: (n, t) => `${n} de ${t} juego${t === 1 ? "" : "s"}`,
+      empty: "Ningún juego coincide. Prueba otra palabra o etiqueta.",
+      howToPlay: "Cómo se juega",
+      howToPlayGame: (g) => `Cómo se juega a ${g}`,
+      play: "Jugar",
+      players: "jugadores",
+      min: "min",
+      footer: "¿Quieres añadir un juego? Mira el",
+      loading: "Cargando…",
+      loadError: "No se pudo cargar la lista de juegos.",
+      rulesError: "No se pudieron cargar las instrucciones.",
+      close: "Cerrar",
+      language: "Idioma",
+      tags: { party: "fiesta", math: "matemáticas", words: "palabras", speed: "rapidez", "pen & paper": "lápiz y papel" },
+
+      allGames: "← Todos los juegos",
+      start: "Empezar", startBtn: "▶ Empezar", pause: "⏸ Pausa", resume: "Seguir", resumeBtn: "▶ Seguir", restart: "↺ Reiniciar reloj",
+      newBoard: "🎲 Nuevo tablero", fullscreen: "⛶ Pantalla completa",
+      settings: "Ajustes", boardSize: "Tamaño", timer: "Tiempo", turnDice: "Girar los dados al azar",
+      shareHint: "Comparte este tablero: quien abra el enlace verá los mismos dados, esté donde esté.",
+      copyLink: "🔗 Copiar enlace", linkCopied: "Enlace copiado. Envíalo al resto de jugadores.", copyPrompt: "Copia este enlace:",
+      playOnline: "Jugar en línea", score: "Puntos", check: "Comprobar",
+      boardHidden: "Tablero oculto", paused: "En pausa", pressStart: "Pulsa Empezar para mostrar el tablero y poner en marcha el reloj.",
+      timesUp: "⏰ ¡Se acabó el tiempo! Lápices abajo.",
+      notOnBoard: "No está en el tablero: los dados deben tocarse, en orden, y usarse una sola vez.",
+      alreadyFound: "Ya la tienes.", showOnBoard: "Mostrar en el tablero", gameBoard: "Tablero",
+
+      lgTitle: "Cuadrícula de letras", lgDice: "Letras",
+      lgLabel: "Escribe una palabra", lgPlaceholder: "Escribe una palabra y pulsa Intro",
+      lgHint: "El tablero comprueba que la palabra se puede trazar. No conoce todas las palabras: la mesa decide si existe.",
+      lgShort: (n) => `En este tablero las palabras necesitan al menos ${n} letras.`,
+
+      ngTitle: "Cuadrícula de números",
+      ngLabel: "Escribe una ecuación", ngPlaceholder: "p. ej. 3+4=7 o 12/4=3",
+      ngHint: "Escribe los dígitos en el orden en que los trazas, con + - * / e = entre ellos. Usa x o * para multiplicar y / para dividir.",
+      ngShort: "Usa al menos 3 dados.",
+      ngDivZero: "No se puede dividir entre cero.",
+      ngBadChar: (c) => `"${c}" no está permitido. Usa dígitos, + − × ÷, paréntesis e =.`,
+      ngEnds: "La ecuación termina antes de tiempo.",
+      ngBracket: "Falta cerrar un paréntesis.",
+      ngNumber: "Pon un número entre cada dos signos.",
+      ngPlace: "Algo está fuera de lugar en la ecuación.",
+      ngEquals: "Una ecuación necesita un signo =.",
+      ngNotEqual: "Los dos lados no son iguales.",
+    },
+    de: {
+      portalTitle: "Spieleportal",
+      tagline: "Einfache Spiele für den Tisch. Brett auf einen Bildschirm, Stift und Papier zur Hand, und los.",
+      search: "Spiele suchen, z. B. Mathe, Wörter, Tempo…",
+      searchLabel: "Spiele suchen",
+      filterLabel: "Nach Schlagwort filtern",
+      all: "Alle",
+      count: (n, t) => `${n} von ${t} Spiel${t === 1 ? "" : "en"}`,
+      empty: "Kein Spiel gefunden. Versuche ein anderes Wort oder Schlagwort.",
+      howToPlay: "Spielregeln",
+      howToPlayGame: (g) => `Spielregeln: ${g}`,
+      play: "Spielen",
+      players: "Spieler",
+      min: "Min.",
+      footer: "Du willst ein Spiel hinzufügen? Siehe die",
+      loading: "Lädt…",
+      loadError: "Die Spieleliste konnte nicht geladen werden.",
+      rulesError: "Die Spielregeln konnten nicht geladen werden.",
+      close: "Schließen",
+      language: "Sprache",
+      tags: { party: "Party", math: "Mathe", words: "Wörter", speed: "Tempo", "pen & paper": "Stift & Papier" },
+
+      allGames: "← Alle Spiele",
+      start: "Start", startBtn: "▶ Start", pause: "⏸ Pause", resume: "Weiter", resumeBtn: "▶ Weiter", restart: "↺ Uhr neu starten",
+      newBoard: "🎲 Neues Brett", fullscreen: "⛶ Vollbild",
+      settings: "Einstellungen", boardSize: "Brettgröße", timer: "Zeit", turnDice: "Würfel zufällig drehen",
+      shareHint: "Teile dieses Brett: Wer den Link öffnet, sieht dieselben Würfel, egal wo.",
+      copyLink: "🔗 Link kopieren", linkCopied: "Link kopiert. Schick ihn den anderen Spielern.", copyPrompt: "Diesen Link kopieren:",
+      playOnline: "Online spielen", score: "Punkte", check: "Prüfen",
+      boardHidden: "Brett verdeckt", paused: "Pausiert", pressStart: "Drücke Start, um das Brett aufzudecken und die Uhr zu starten.",
+      timesUp: "⏰ Die Zeit ist um! Stifte weg.",
+      notOnBoard: "Nicht auf dem Brett: Die Würfel müssen sich der Reihe nach berühren, jeder nur einmal.",
+      alreadyFound: "Schon gefunden.", showOnBoard: "Auf dem Brett zeigen", gameBoard: "Spielbrett",
+
+      lgTitle: "Buchstabengitter", lgDice: "Buchstaben",
+      lgLabel: "Wort eingeben", lgPlaceholder: "Wort eingeben und Enter drücken",
+      lgHint: "Das Brett prüft, ob sich das Wort legen lässt. Es kennt nicht jedes Wort, also entscheidet die Runde, ob es existiert.",
+      lgShort: (n) => `Auf diesem Brett brauchen Wörter mindestens ${n} Buchstaben.`,
+
+      ngTitle: "Zahlengitter",
+      ngLabel: "Gleichung eingeben", ngPlaceholder: "z. B. 3+4=7 oder 12/4=3",
+      ngHint: "Gib die Ziffern in der Reihenfolge deines Weges ein, mit + - * / und = dazwischen. x oder * zum Multiplizieren, / zum Teilen.",
+      ngShort: "Benutze mindestens 3 Würfel.",
+      ngDivZero: "Durch null teilen geht nicht.",
+      ngBadChar: (c) => `„${c}“ ist nicht erlaubt. Benutze Ziffern, + − × ÷, Klammern und =.`,
+      ngEnds: "Die Gleichung endet zu früh.",
+      ngBracket: "Eine Klammer ist nicht geschlossen.",
+      ngNumber: "Zwischen zwei Zeichen muss eine Zahl stehen.",
+      ngPlace: "In der Gleichung steht etwas an der falschen Stelle.",
+      ngEquals: "Eine Gleichung braucht ein =.",
+      ngNotEqual: "Die beiden Seiten sind nicht gleich.",
+    },
+    fr: {
+      portalTitle: "Portail de jeux",
+      tagline: "Des jeux simples pour la table. Affichez le plateau sur un écran, prenez papier et crayon, et jouez.",
+      search: "Cherchez un jeu : maths, mots, rapidité…",
+      searchLabel: "Chercher un jeu",
+      filterLabel: "Filtrer par étiquette",
+      all: "Tous",
+      count: (n, t) => `${n} sur ${t} jeu${t === 1 ? "" : "x"}`,
+      empty: "Aucun jeu ne correspond. Essayez un autre mot ou une autre étiquette.",
+      howToPlay: "Règles du jeu",
+      howToPlayGame: (g) => `Règles : ${g}`,
+      play: "Jouer",
+      players: "joueurs",
+      min: "min",
+      footer: "Envie d'ajouter un jeu ? Voir le",
+      loading: "Chargement…",
+      loadError: "Impossible de charger la liste des jeux.",
+      rulesError: "Impossible de charger les règles.",
+      close: "Fermer",
+      language: "Langue",
+      tags: { party: "soirée", math: "maths", words: "mots", speed: "rapidité", "pen & paper": "papier-crayon" },
+
+      allGames: "← Tous les jeux",
+      start: "Démarrer", startBtn: "▶ Démarrer", pause: "⏸ Pause", resume: "Reprendre", resumeBtn: "▶ Reprendre", restart: "↺ Relancer le chrono",
+      newBoard: "🎲 Nouveau plateau", fullscreen: "⛶ Plein écran",
+      settings: "Réglages", boardSize: "Taille", timer: "Chrono", turnDice: "Tourner les dés au hasard",
+      shareHint: "Partagez ce plateau : tous ceux qui ouvrent le lien voient les mêmes dés, où qu'ils soient.",
+      copyLink: "🔗 Copier le lien", linkCopied: "Lien copié. Envoyez-le aux autres joueurs.", copyPrompt: "Copiez ce lien :",
+      playOnline: "Jouer en ligne", score: "Score", check: "Vérifier",
+      boardHidden: "Plateau caché", paused: "En pause", pressStart: "Appuyez sur Démarrer pour révéler le plateau et lancer le chrono.",
+      timesUp: "⏰ Temps écoulé ! Posez les crayons.",
+      notOnBoard: "Pas sur le plateau : les dés doivent se toucher, dans l'ordre, chacun une seule fois.",
+      alreadyFound: "Déjà trouvé.", showOnBoard: "Montrer sur le plateau", gameBoard: "Plateau",
+
+      lgTitle: "Grille de lettres", lgDice: "Lettres",
+      lgLabel: "Tapez un mot", lgPlaceholder: "Tapez un mot et appuyez sur Entrée",
+      lgHint: "Le plateau vérifie que le mot peut être tracé. Il ne connaît pas tous les mots : c'est la table qui décide s'il existe.",
+      lgShort: (n) => `Sur ce plateau, les mots doivent avoir au moins ${n} lettres.`,
+
+      ngTitle: "Grille de chiffres",
+      ngLabel: "Tapez une égalité", ngPlaceholder: "ex. 3+4=7 ou 12/4=3",
+      ngHint: "Tapez les chiffres dans l'ordre du tracé, avec + - * / et = entre eux. x ou * pour multiplier, / pour diviser.",
+      ngShort: "Utilisez au moins 3 dés.",
+      ngDivZero: "On ne peut pas diviser par zéro.",
+      ngBadChar: (c) => `« ${c} » n'est pas autorisé. Utilisez des chiffres, + − × ÷, des parenthèses et =.`,
+      ngEnds: "L'égalité se termine trop tôt.",
+      ngBracket: "Une parenthèse n'est pas fermée.",
+      ngNumber: "Mettez un nombre entre deux signes.",
+      ngPlace: "Quelque chose n'est pas à sa place dans l'égalité.",
+      ngEquals: "Une égalité a besoin d'un signe =.",
+      ngNotEqual: "Les deux côtés ne sont pas égaux.",
+    },
+  };
+
+  const params = new URLSearchParams(location.search);
+  let lang = params.get("lang");
+  if (!LANGS[lang]) { try { lang = localStorage.getItem("lang"); } catch (e) { lang = null; } }
+  if (!LANGS[lang]) lang = "en";
+  document.documentElement.lang = lang;
+
+  function t(key, ...args) {
+    const v = S[lang][key] !== undefined ? S[lang][key] : S.en[key];
+    return typeof v === "function" ? v(...args) : v;
+  }
+  function tag(id) { return (S[lang].tags && S[lang].tags[id]) || id; }
+  // Pick the current language out of {en: "...", es: "..."} (or return a plain string).
+  function pick(v) { return v && typeof v === "object" ? (v[lang] || v.en) : v; }
+
+  function setLang(l) {
+    if (!LANGS[l]) return;
+    try { localStorage.setItem("lang", l); } catch (e) { /* private mode */ }
+    const p = new URLSearchParams(location.search);
+    p.delete("lang");
+    const qs = p.toString();
+    // Let dice that follow the language (v=) follow the new one too.
+    const h = new URLSearchParams(location.hash.slice(1));
+    h.delete("v");
+    const hash = h.toString() ? "#" + h.toString() : "";
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + hash);
+    location.reload();
+  }
+
+  // A <select> that switches language (reloads the page in the new language).
+  function selector() {
+    const s = document.createElement("select");
+    s.className = "lang-select";
+    s.setAttribute("aria-label", t("language"));
+    for (const [code, name] of Object.entries(LANGS)) {
+      const o = document.createElement("option");
+      o.value = code; o.textContent = "🌐 " + name;
+      s.append(o);
+    }
+    s.value = lang;
+    s.addEventListener("change", () => setLang(s.value));
+    return s;
+  }
+
+  // Load an HTML fragment for the current language: "rules.html" -> "rules.es.html", falling back to English.
+  async function fetchLocalized(url) {
+    if (lang !== "en") {
+      const res = await fetch(url.replace(/\.html$/, `.${lang}.html`));
+      if (res.ok) return res.text();
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    return res.text();
+  }
+
+  window.I18N = { lang, langs: LANGS, t, tag, pick, setLang, selector, fetchLocalized };
+})();
