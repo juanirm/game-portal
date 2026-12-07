@@ -145,3 +145,14 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 body.presenting .side, body.presenting .topbar { display: none; }
 body.presenting .layout { grid-template-columns: 1fr; height: 100vh; align-content: center; }
 body.presenting .board-wrap { width: min(92vw, 80vh); }
+
+/* Language flags */
+.lang-flags { display: flex; gap: .35rem; }
+.lang-flags .flag {
+  padding: 3px; border: 2px solid transparent; border-radius: 6px;
+  background: none; cursor: pointer; line-height: 0; opacity: .55;
+  transition: opacity .15s, transform .15s;
+}
+.lang-flags .flag:hover { opacity: 1; transform: translateY(-1px); }
+.lang-flags .flag[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
+.lang-flags svg { width: 30px; height: 20px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); display: block; }

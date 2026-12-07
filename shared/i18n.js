@@ -243,19 +243,37 @@
     location.reload();
   }
 
-  // A <select> that switches language (reloads the page in the new language).
+  // Flags drawn as SVG (flag emoji don't show on Windows).
+  const FLAGS = {
+    en: '<clipPath id="flag-uk-clip"><path d="M30,15h30v15zv15h-30zh-30v-15zv-15h30z"/></clipPath>' +
+        '<path d="M0,0v30h60v-30z" fill="#012169"/>' +
+        '<path d="M0,0L60,30M60,0L0,30" stroke="#fff" stroke-width="6"/>' +
+        '<path d="M0,0L60,30M60,0L0,30" clip-path="url(#flag-uk-clip)" stroke="#C8102E" stroke-width="4"/>' +
+        '<path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/>' +
+        '<path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/>',
+    es: '<rect width="60" height="30" fill="#AA151B"/><rect y="7.5" width="60" height="15" fill="#F1BF00"/>',
+    de: '<rect width="60" height="10" fill="#000"/><rect y="10" width="60" height="10" fill="#DD0000"/><rect y="20" width="60" height="10" fill="#FFCE00"/>',
+    fr: '<rect width="20" height="30" fill="#002395"/><rect x="20" width="20" height="30" fill="#fff"/><rect x="40" width="20" height="30" fill="#ED2939"/>',
+  };
+
+  // A row of flag buttons that switch language (the page reloads in the new language).
   function selector() {
-    const s = document.createElement("select");
-    s.className = "lang-select";
-    s.setAttribute("aria-label", t("language"));
+    const box = document.createElement("div");
+    box.className = "lang-flags";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", t("language"));
     for (const [code, name] of Object.entries(LANGS)) {
-      const o = document.createElement("option");
-      o.value = code; o.textContent = "🌐 " + name;
-      s.append(o);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "flag";
+      b.title = name;
+      b.setAttribute("aria-label", name);
+      b.setAttribute("aria-pressed", String(code === lang));
+      b.innerHTML = `<svg viewBox="0 0 60 30" preserveAspectRatio="none" aria-hidden="true">${FLAGS[code]}</svg>`;
+      b.addEventListener("click", () => { if (code !== lang) setLang(code); });
+      box.append(b);
     }
-    s.value = lang;
-    s.addEventListener("change", () => setLang(s.value));
-    return s;
+    return box;
   }
 
   // Load an HTML fragment for the current language: "rules.html" -> "rules.es.html", falling back to English.
