@@ -43,6 +43,28 @@
       "players": "1+",
       "minutes": "3–5",
       "added": "2026-12-07"
+    },
+    {
+      "id": "beat-pads",
+      "name": {
+        "en": "Beat Pads",
+        "es": "Pads de ritmo",
+        "de": "Beat-Pads",
+        "fr": "Pads rythmiques"
+      },
+      "emoji": "🎛️",
+      "description": {
+        "en": "A DJ soundboard: 16 pads of drums, bass and party effects (air horn, laser, scratch). Tap or use the keyboard, record a 2-bar loop, play with the filter and echo, and share your beat as a link.",
+        "es": "Una mesa de DJ: 16 pads de batería, bajo y efectos de fiesta (bocina, láser, scratch). Toca o usa el teclado, graba un bucle de 2 compases, juega con el filtro y el eco, y comparte tu ritmo con un enlace.",
+        "de": "Ein DJ-Soundboard: 16 Pads mit Drums, Bass und Party-Effekten (Hupe, Laser, Scratch). Tippen oder Tastatur, einen 2-Takt-Loop aufnehmen, mit Filter und Echo spielen und den Beat als Link teilen.",
+        "fr": "Une table de DJ : 16 pads de batterie, basse et effets de fête (klaxon, laser, scratch). Touchez ou utilisez le clavier, enregistrez une boucle de 2 mesures, jouez avec le filtre et l'écho, et partagez votre rythme en lien."
+      },
+      "path": "games/beat-pads/",
+      "rules": "games/beat-pads/rules.html",
+      "tags": ["party", "music", "no timer"],
+      "players": "1+",
+      "minutes": "5+",
+      "added": "2026-12-10"
     }
   ]
 }
