@@ -330,16 +330,19 @@
         if (!answered && f < 1) raf = requestAnimationFrame(tick);
       }
       const msg = el("p", { class: "ask-msg", "aria-live": "assertive" }, t("ndSolve"));
-      let answerBox;
-      if (prefs.mode === "choices") {
-        answerBox = el("div", { class: "choices" }, choices(p).map((n, i) =>
-          el("button", { class: "choice", type: "button", "data-key": String(i + 1), onclick: (e) => submit(n, e.currentTarget) }, fmt(n))));
-      } else {
+      // Answer modes: "choices" (tap one of 4), "keypad" (type it) or "both".
+      const useChoices = prefs.mode !== "keypad", useKeypad = prefs.mode !== "choices";
+      const answerBox = el("div", { class: "answers mode-" + prefs.mode });
+      if (useChoices) {
+        answerBox.append(el("div", { class: "choices" }, choices(p).map((n, i) =>
+          el("button", { class: "choice", type: "button", "data-key": String(i + 1), onclick: (e) => submit(n, e.currentTarget) }, fmt(n)))));
+      }
+      if (useKeypad) {
         const key = (label, fn, cls = "") => el("button", { class: "key " + cls, type: "button", onclick: fn }, label);
         const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => key(String(n), () => type(String(n))));
         keys.push(key("⌫", () => type("back"), "muted"), key("0", () => type("0")), key("✔", () => enter(), "go"));
-        answerBox = el("div", {}, display, el("div", { class: "keypad" }, keys),
-          prefs.level >= 3 ? el("div", { class: "buttons" }, key("−", () => type("-"), "muted wide")) : null);
+        answerBox.append(el("div", { class: "typing" }, display, el("div", { class: "keypad" }, keys),
+          prefs.level >= 3 ? el("div", { class: "buttons" }, key("−", () => type("-"), "muted wide")) : null));
       }
       const panel = el("div", { class: "ask", role: "dialog", "aria-modal": "true", "aria-label": t("ndSolve") },
         el("div", { class: "ask-head" }, el("span", { class: "ask-art" }, art), el("strong", {}, title),
@@ -391,7 +394,7 @@
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (answered) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); panel.querySelector(".btn.primary")?.click(); } return; }
         if (e.key === "Escape" && cancel) { e.preventDefault(); close(null); return; }
-        if (prefs.mode === "choices") {
+        if (!useKeypad) {
           const b = panel.querySelector(`.choice[data-key="${e.key}"]`);
           if (b) { e.preventDefault(); b.click(); }
           return;
@@ -669,7 +672,8 @@
     }, "checkbox")));
     const mode = el("div", { class: "opts row" },
       opt("mode", "choices", t("ndChoices"), prefs.mode === "choices", () => { prefs.mode = "choices"; savePrefs(); }),
-      opt("mode", "keypad", t("ndKeypad"), prefs.mode === "keypad", () => { prefs.mode = "keypad"; savePrefs(); }));
+      opt("mode", "keypad", t("ndKeypad"), prefs.mode === "keypad", () => { prefs.mode = "keypad"; savePrefs(); }),
+      opt("mode", "both", t("ndBoth"), prefs.mode === "both", () => { prefs.mode = "both"; savePrefs(); }));
     const monsters = el("div", { class: "opts row" }, t("ndMonsterLv").map((label, i) =>
       opt("monsters", i, label, prefs.monsters === i, () => { prefs.monsters = i; savePrefs(); })));
     const quick = el("div", { class: "opts row" }, opt("quick", "1", t("ndQuickOpt"), prefs.quick, (e) => { prefs.quick = e.target.checked; savePrefs(); }, "checkbox"));

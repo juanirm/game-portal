@@ -223,6 +223,13 @@ dialog .nd-cards { padding: 1rem; }
 .key.muted { color: var(--muted); }
 .key.wide { padding: .3rem 2rem; }
 
+.answers.mode-both { display: flex; flex-direction: column; gap: .6rem; }
+.mode-both .typing { display: grid; grid-template-columns: 1fr 1.3fr; gap: .5rem; align-items: start; border-top: 2px dashed var(--line); padding-top: .6rem; }
+.mode-both .typed { margin: 0; font-size: 2rem; min-height: 0; }
+.mode-both .keypad { gap: .3rem; }
+.mode-both .key { font-size: 1.15rem; padding: .35rem 0; }
+.mode-both .typing .buttons { grid-column: 2; margin: 0; }
+
 /* End */
 .end h2 { font-size: 1.6rem; }
 .end .ops { width: min(100%, 360px); display: flex; flex-direction: column; gap: .35rem; }
