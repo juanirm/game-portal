@@ -22,6 +22,8 @@
     e.append(...kids.flat().filter((k) => k != null && k !== false));
     return e;
   }
+  // append() turns null into the text "null", so skip empty slots.
+  function put(parent, ...kids) { parent.append(...kids.flat().filter((k) => k != null && k !== false)); }
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function store(k, v) {
     try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ }
@@ -678,7 +680,7 @@
       opt("monsters", i, label, prefs.monsters === i, () => { prefs.monsters = i; savePrefs(); })));
     const quick = el("div", { class: "opts row" }, opt("quick", "1", t("ndQuickOpt"), prefs.quick, (e) => { prefs.quick = e.target.checked; savePrefs(); }, "checkbox"));
 
-    main.append(
+    put(main, 
       el("section", { class: "title-card" },
         el("div", { class: "title-art", "aria-hidden": "true" }, "🗝️🏰👾"),
         el("h2", {}, t("ndTitle")),
@@ -727,7 +729,7 @@
       return b;
     });
     const legend = el("div", { class: "legend" }, Object.keys(ROOM_ART).map((k) => el("span", {}, ROOM_ART[k] + " " + t("ndRoom")[k])));
-    main.append(hud(), el("p", { class: "lead" }, t("ndChoosePath")),
+    put(main, hud(), el("p", { class: "lead" }, t("ndChoosePath")),
       el("div", { class: "map" }, BIOMES.map((b) => el("div", { class: "zone biome-" + b.id,
         style: `top:${(b.rows[0] / (ROWS + 1)) * 100}%;height:${((b.rows[1] - b.rows[0] + 1) / (ROWS + 1)) * 100}%` },
         el("span", {}, b.art + " " + t("ndBiomes")[b.id]))), svg, nodes), legend,
@@ -769,7 +771,7 @@
       disabled: c.busy, class: `ndcard ${CARDS[card.id].type}${card.up ? " up" : ""}${CARDS[card.id].cost > c.energy ? " pricey" : ""}`,
       onclick: () => playCard(i),
     }, c.hero)));
-    main.append(hud(),
+    put(main, hud(),
       el("div", { class: "arena biome-" + c.biome },
         el("div", { class: "scenery", "aria-hidden": "true" }, SCENERY[c.biome].map((s, i) => el("span", { class: "deco d" + i }, s))),
         el("span", { class: "biome-name" }, t("ndBiomes")[c.biome]),
@@ -787,7 +789,7 @@
     const r = room;
     const items = [el("li", {}, "💰 " + t("ndGoldGain", r.gold))];
     if (r.heal) items.push(el("li", {}, "🍎 " + t("ndHeal", r.heal)));
-    main.append(hud(), el("section", { class: "panel center" },
+    put(main, hud(), el("section", { class: "panel center" },
       el("h2", {}, "🏆 " + t("ndVictory")),
       el("ul", { class: "loot" }, items),
       r.charm ? el("div", {}, el("h3", {}, t("ndNewCharm")), charmEl(r.charm)) : null,
@@ -803,17 +805,17 @@
     const box = el("section", { class: "panel center" }, el("div", { class: "big-art" }, "🔥"),
       el("h2", {}, t("ndRest")), el("p", {}, t("ndRestText")));
     if (room.picking) {
-      box.append(el("h3", {}, t("ndPickUpgrade")), el("div", { class: "nd-cards" },
+      put(box, el("h3", {}, t("ndPickUpgrade")), el("div", { class: "nd-cards" },
         run.deck.filter((c) => !c.up).map((c) => cardEl(Object.assign({}, c, { up: true }), { onclick: () => {
           c.up = true; sfx.heal(); go("map");
         } }))),
       el("div", { class: "buttons" }, el("button", { class: "btn", onclick: () => { room.picking = false; render(); } }, t("ndBack"))));
     } else {
-      box.append(el("div", { class: "buttons" },
+      put(box, el("div", { class: "buttons" },
         el("button", { class: "btn primary big", onclick: () => { run.hp = Math.min(run.maxHp, run.hp + heal); sfx.heal(); go("map"); } }, t("ndRestHeal", heal)),
         el("button", { class: "btn big", disabled: !run.deck.some((c) => !c.up), onclick: () => { room.picking = true; render(); } }, t("ndRestTrain"))));
     }
-    main.append(hud(), box);
+    put(main, hud(), box);
   }
 
   function makeShop() {
@@ -833,11 +835,11 @@
     const box = el("section", { class: "panel center" }, el("div", { class: "big-art" }, "🛒"),
       el("h2", {}, t("ndShop")), el("p", {}, t("ndShopText")));
     if (s.removing) {
-      box.append(el("h3", {}, t("ndPickRemove")), el("div", { class: "nd-cards" }, run.deck.map((c) => cardEl(c, { onclick: () => {
+      put(box, el("h3", {}, t("ndPickRemove")), el("div", { class: "nd-cards" }, run.deck.map((c) => cardEl(c, { onclick: () => {
         run.deck.splice(run.deck.indexOf(c), 1); run.gold -= s.removePrice; s.removed = true; s.removing = false; sfx.coin(); render();
       } }))), el("div", { class: "buttons" }, el("button", { class: "btn", onclick: () => { s.removing = false; render(); } }, t("ndBack"))));
     } else {
-      box.append(
+      put(box, 
         el("div", { class: "nd-cards" }, s.cards.map((item) => el("div", { class: "for-sale" + (item.sold ? " sold" : "") },
           cardEl(item.card, { disabled: item.sold, onclick: () => buy(item, () => run.deck.push(item.card)) }),
           el("span", { class: "price" }, item.sold ? t("ndSoldOut") : `💰 ${item.price}`)))),
@@ -852,23 +854,23 @@
           el("button", { class: "btn primary", onclick: () => go("map") }, t("ndLeave"))),
         el("p", { class: "feedback bad" }, s.msg));
     }
-    main.append(hud(), box);
+    put(main, hud(), box);
   }
 
   function renderTreasure() {
     const r = room;
     const box = el("section", { class: "panel center" }, el("div", { class: "big-art" }, r.opened ? "✨" : "🎁"), el("h2", {}, t("ndTreasure")));
     if (!r.opened) {
-      box.append(el("p", {}, t("ndTreasureText")), el("div", { class: "buttons" }, el("button", { class: "btn primary big", onclick: () => {
+      put(box, el("p", {}, t("ndTreasureText")), el("div", { class: "buttons" }, el("button", { class: "btn primary big", onclick: () => {
         r.opened = true;
         if (r.charm) gainCharm(r.charm); else { r.gold = 50; run.gold += 50; sfx.coin(); }
         render();
       } }, "🗝️")));
     } else {
-      box.append(r.charm ? charmEl(r.charm) : el("p", {}, "💰 " + t("ndGoldGain", r.gold)),
+      put(box, r.charm ? charmEl(r.charm) : el("p", {}, "💰 " + t("ndGoldGain", r.gold)),
         el("div", { class: "buttons" }, el("button", { class: "btn primary big", onclick: () => go("map") }, t("ndNext"))));
     }
-    main.append(hud(), box);
+    put(main, hud(), box);
   }
 
   function renderEvent() {
@@ -877,11 +879,11 @@
     const box = el("section", { class: "panel center" }, el("div", { class: "big-art" }, art), el("h2", {}, t(name)));
     const next = el("button", { class: "btn primary big", onclick: () => go("map") }, t("ndNext"));
     if (r.done) {
-      box.append(el("p", { class: "lead" }, r.result), r.card ? el("div", { class: "nd-cards" }, cardEl(r.card, { tabindex: -1 })) : null,
+      put(box, el("p", { class: "lead" }, r.result), r.card ? el("div", { class: "nd-cards" }, cardEl(r.card, { tabindex: -1 })) : null,
         r.charm ? charmEl(r.charm) : null, el("div", { class: "buttons" }, next));
-      return main.append(hud(), box);
+      return put(main, hud(), box);
     }
-    box.append(el("p", {}, t(name + "Text")));
+    put(box, el("p", {}, t(name + "Text")));
     const btns = el("div", { class: "buttons" });
     const leave = el("button", { class: "btn", onclick: () => go("map") }, t("ndWalkAway"));
     if (r.kind === "riddle") {
@@ -916,8 +918,8 @@
           r.card = randomCards(1)[0]; run.deck.push(r.card); sfx.coin(); r.done = true; r.result = t("ndDeck") + " +1"; render();
         } }, t("ndEvReach")));
     }
-    box.append(btns);
-    main.append(hud(), box);
+    put(box, btns);
+    put(main, hud(), box);
   }
 
   function renderEnd() {
@@ -925,7 +927,7 @@
     const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
     const ops = Object.entries(s.byOp).map(([op, b]) => el("div", { class: "op-row" },
       el("span", {}, t("ndOpLabel")[op]), bar(b.r, b.t, pct(b.r, b.t) >= 80 ? "good" : pct(b.r, b.t) >= 50 ? "ok" : "low")));
-    main.append(el("section", { class: "panel center end" },
+    put(main, el("section", { class: "panel center end" },
       el("div", { class: "big-art" }, won ? "🏆" + run.hero : "💫"),
       el("h2", {}, won ? t("ndWin") : t("ndDefeat")),
       el("p", {}, won ? t("ndWinText") : t("ndDefeatText", room.floor)),
