@@ -25,7 +25,7 @@
       rulesError: "Could not load the instructions.",
       close: "Close",
       language: "Language",
-      tags: { party: "party", math: "math", words: "words", speed: "speed", "pen & paper": "pen & paper", music: "music", "no timer": "no timer" },
+      tags: { party: "party", math: "math", words: "words", speed: "speed", "pen & paper": "pen & paper", music: "music", "no timer": "no timer", kids: "kids", cards: "cards", adventure: "adventure" },
 
       allGames: "← All games",
       start: "Start", startBtn: "▶ Start", pause: "⏸ Pause", resume: "Resume", resumeBtn: "▶ Resume", restart: "↺ Restart timer",
@@ -87,7 +87,7 @@
       rulesError: "No se pudieron cargar las instrucciones.",
       close: "Cerrar",
       language: "Idioma",
-      tags: { party: "fiesta", math: "matemáticas", words: "palabras", speed: "rapidez", "pen & paper": "lápiz y papel", music: "música", "no timer": "sin reloj" },
+      tags: { party: "fiesta", math: "matemáticas", words: "palabras", speed: "rapidez", "pen & paper": "lápiz y papel", music: "música", "no timer": "sin reloj", kids: "niños", cards: "cartas", adventure: "aventura" },
 
       allGames: "← Todos los juegos",
       start: "Empezar", startBtn: "▶ Empezar", pause: "⏸ Pausa", resume: "Seguir", resumeBtn: "▶ Seguir", restart: "↺ Reiniciar reloj",
@@ -149,7 +149,7 @@
       rulesError: "Die Spielregeln konnten nicht geladen werden.",
       close: "Schließen",
       language: "Sprache",
-      tags: { party: "Party", math: "Mathe", words: "Wörter", speed: "Tempo", "pen & paper": "Stift & Papier", music: "Musik", "no timer": "ohne Uhr" },
+      tags: { party: "Party", math: "Mathe", words: "Wörter", speed: "Tempo", "pen & paper": "Stift & Papier", music: "Musik", "no timer": "ohne Uhr", kids: "Kinder", cards: "Karten", adventure: "Abenteuer" },
 
       allGames: "← Alle Spiele",
       start: "Start", startBtn: "▶ Start", pause: "⏸ Pause", resume: "Weiter", resumeBtn: "▶ Weiter", restart: "↺ Uhr neu starten",
@@ -211,7 +211,7 @@
       rulesError: "Impossible de charger les règles.",
       close: "Fermer",
       language: "Langue",
-      tags: { party: "soirée", math: "maths", words: "mots", speed: "rapidité", "pen & paper": "papier-crayon", music: "musique", "no timer": "sans chrono" },
+      tags: { party: "soirée", math: "maths", words: "mots", speed: "rapidité", "pen & paper": "papier-crayon", music: "musique", "no timer": "sans chrono", kids: "enfants", cards: "cartes", adventure: "aventure" },
 
       allGames: "← Tous les jeux",
       start: "Démarrer", startBtn: "▶ Démarrer", pause: "⏸ Pause", resume: "Reprendre", resumeBtn: "▶ Reprendre", restart: "↺ Relancer le chrono",
@@ -327,5 +327,11 @@
     return res.text();
   }
 
-  window.I18N = { lang, langs: LANGS, t, tag, pick, setLang, selector, fetchLocalized };
+  // Games with many strings can keep them in their own folder and merge them in:
+  // I18N.add({ en: { xyTitle: "..." }, es: { ... } }). Keys still use a per-game prefix.
+  function add(more) {
+    for (const [l, strings] of Object.entries(more)) if (S[l]) Object.assign(S[l], strings);
+  }
+
+  window.I18N = { lang, langs: LANGS, t, tag, pick, setLang, selector, fetchLocalized, add };
 })();
