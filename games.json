@@ -65,6 +65,28 @@
       "players": "1+",
       "minutes": "5+",
       "added": "2026-12-10"
+    },
+    {
+      "id": "number-dungeon",
+      "name": {
+        "en": "Number Dungeon",
+        "es": "Mazmorra de números",
+        "de": "Zahlenverlies",
+        "fr": "Donjon des nombres"
+      },
+      "emoji": "🗝️",
+      "description": {
+        "en": "A deck-building dungeon adventure for kids: every card you play is powered by a math problem. Right answers hit hard, quick answers hit harder. Math levels for ages 5 to 11+.",
+        "es": "Una aventura de cartas en una mazmorra para niños: cada carta que juegas funciona con un problema de mates. Si aciertas golpea fuerte, y si respondes rápido, aún más. Niveles de 5 a 11+ años.",
+        "de": "Ein Karten-Abenteuer im Verlies für Kinder: Jede Karte wird mit einer Rechenaufgabe aufgeladen. Richtige Antworten treffen hart, schnelle noch härter. Rechenstufen für 5 bis 11+ Jahre.",
+        "fr": "Une aventure de cartes dans un donjon pour les enfants : chaque carte jouée est alimentée par un calcul. Une bonne réponse frappe fort, une réponse rapide encore plus. Niveaux de 5 à 11 ans et +."
+      },
+      "path": "games/number-dungeon/",
+      "rules": "games/number-dungeon/rules.html",
+      "tags": ["math", "kids", "cards", "adventure"],
+      "players": "1",
+      "minutes": "20–30",
+      "added": "2026-12-11"
     }
   ]
 }

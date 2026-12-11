@@ -50,6 +50,8 @@ Each game has a **How to play** button, both on the portal and inside the game.
 
 Interface text lives in [`shared/i18n.js`](shared/i18n.js). To add a language, add it to `LANGS` and add a block of strings; any missing string falls back to English.
 
+Games with a lot of text can keep their strings in their own folder and merge them in with `I18N.add({ en: {...}, es: {...} })`, still using a per-game key prefix (see [`games/number-dungeon/strings.js`](games/number-dungeon/strings.js)).
+
 ## Running locally
 
 The portal loads `games.json` with `fetch`, so open it through a local server rather than as a file:
