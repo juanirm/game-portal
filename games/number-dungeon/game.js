@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const t = I18N.t;
-  const { CARDS, STARTER, PRICE, MONSTERS, ENCOUNTERS, CHARMS, HEROES } = NDData;
+  const { CARDS, STARTER, PRICE, MONSTERS, BIOMES, CHARMS, HEROES } = NDData;
   const { make, choices, shuffle, R, pickOne } = NDMath;
   const SAVE = "nd-run", PREFS = "nd-prefs";
   const ROWS = 9, COLS = 4;                // map rows before the boss
@@ -98,6 +98,34 @@
     main, rulesDialog, deckDialog);
   document.title = t("ndTitle") + " · " + t("portalTitle");
 
+  // ---- Tooltips: hover or focus on desktop, tap on touch screens ----
+  const tip = el("div", { class: "nd-tip", role: "tooltip", hidden: true });
+  document.body.append(tip);
+  let tipFor = null, tipTimer = 0;
+  function showTip(target) {
+    tipFor = target;
+    tip.textContent = target.dataset.tip;
+    tip.hidden = false;
+    const r = target.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2, y = r.top - h - 8;
+    if (y < 4) y = r.bottom + 8;
+    x = clamp(x, 6, window.innerWidth - w - 6);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  function hideTip() { tip.hidden = true; tipFor = null; }
+  const tipTarget = (e) => e.target.closest && e.target.closest("[data-tip]");
+  document.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") { const t = tipTarget(e); if (t) showTip(t); } });
+  document.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && tipFor && !tipFor.contains(e.relatedTarget)) hideTip(); });
+  document.addEventListener("focusin", (e) => { const t = tipTarget(e); if (t) showTip(t); else hideTip(); });
+  document.addEventListener("focusout", hideTip);
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    const t = tipTarget(e);
+    clearTimeout(tipTimer);
+    if (t) { showTip(t); tipTimer = setTimeout(hideTip, 2500); } else hideTip();
+  });
+  window.addEventListener("scroll", hideTip, { passive: true });
+
   let rulesLoaded = false;
   async function openRules() {
     rulesDialog.showModal();
@@ -123,6 +151,7 @@
   }
   const has = (charm) => run.charms.includes(charm);
   const floorNo = () => (run.pos ? run.pos.r + 1 : 0);
+  const biomeOf = (r) => BIOMES.find((b) => r >= b.rows[0] && r <= b.rows[1]) || BIOMES[0];
 
   function go(s, r = null) {
     screen = s; room = r;
@@ -175,15 +204,23 @@
     const cur = run.map.find((n) => n.r === run.pos.r && n.c === run.pos.c);
     return run.map.filter((n) => n.r === run.pos.r + 1 && cur.next.includes(n.c));
   }
+  // Background decorations for each battlefield.
+  const SCENERY = {
+    forest: ["🌲", "🌳", "🍄", "🌿", "🌲", "🦋"],
+    ice: ["🏔️", "🧊", "❄️", "🧊", "❄️", "🏔️"],
+    lava: ["🌋", "🔥", "🪨", "🔥", "🌋", "🪨"],
+    castle: ["🏰", "🕯️", "👑", "🕯️", "🚩", "🕯️"],
+  };
   const ROOM_ART = { fight: "👹", elite: "💀", rest: "🔥", shop: "🛒", event: "❓", treasure: "🎁", boss: "👾" };
 
   function enterRoom(n) {
     run.pos = { r: n.r, c: n.c };
     run.path.push(n.r + "," + n.c);
     sfx.card();
-    if (n.type === "fight") startCombat(pickOne(n.r < 3 ? ENCOUNTERS.easy : ENCOUNTERS.hard), "fight");
-    else if (n.type === "elite") startCombat(pickOne(ENCOUNTERS.elite), "elite");
-    else if (n.type === "boss") startCombat(ENCOUNTERS.boss[0], "boss");
+    const biome = biomeOf(n.r);
+    if (n.type === "fight") startCombat(pickOne(biome.fights), "fight");
+    else if (n.type === "elite") startCombat(pickOne(biome.elites.length ? biome.elites : BIOMES[1].elites), "elite");
+    else if (n.type === "boss") startCombat(biome.fights[0], "boss");
     else if (n.type === "rest") go("rest", { done: false });
     else if (n.type === "shop") go("shop", makeShop());
     else if (n.type === "treasure") go("treasure", { charm: randomCharm() });
@@ -197,8 +234,10 @@
     return fx;
   }
   function cardName(c) { return t("ndCards")[c.id] + (c.up ? "+" : ""); }
-  function cardText(c) {
+  // In a fight, attack numbers include the hero's strength and weakness.
+  function cardText(c, hero = null) {
     const fx = fxOf(c), F = t("ndFx"), parts = [];
+    if (hero && fx.dmg) fx.dmg = Math.max(0, Math.floor((fx.dmg + hero.str) * (hero.weak ? 0.75 : 1)));
     if (fx.answer) parts.push(F.answer(fx.answer));
     if (fx.dmg) parts.push(F.dmg(fx.dmg, fx.hits || 1, fx.all));
     if (fx.block) parts.push(F.block(fx.block));
@@ -209,14 +248,14 @@
     if (fx.exhaust) parts.push(F.exhaust);
     return parts.join(" ");
   }
-  function cardEl(c, attrs = {}) {
+  function cardEl(c, attrs = {}, hero = null) {
     const d = CARDS[c.id];
     return el("button", Object.assign({ class: `ndcard ${d.type}${c.up ? " up" : ""}`, type: "button" }, attrs),
-      el("span", { class: "cost", title: t("ndEnergy") }, String(d.cost)),
+      el("span", { class: "cost", "data-tip": t("ndEnergy") }, String(d.cost)),
       el("span", { class: "art", "aria-hidden": "true" }, d.art),
       el("span", { class: "name" }, cardName(c)),
       el("span", { class: "type" }, t("ndTypes")[d.type]),
-      el("span", { class: "desc" }, cardText(c)));
+      el("span", { class: "desc" }, cardText(c, hero)));
   }
   function randomCards(n, rareBoost = 0) {
     const pool = Object.keys(CARDS).filter((id) => CARDS[id].rarity !== "start");
@@ -264,24 +303,46 @@
       if (!s.missed.includes(p.full)) { s.missed.push(p.full); if (s.missed.length > 12) s.missed.shift(); }
     }
   }
-  // Shows a problem over the page; resolves with { ok, quick } or null if the player backed out.
+  // Speed bonus: answering inside the first CRIT part of the bar is a critical hit; after that the
+  // power slides from 100% down to SLOW_MIN when the bar runs out.
+  const CRIT = 0.2, SLOW_MIN = 0.6;
+  function powerAt(frac) {
+    if (!prefs.quick) return 1;
+    if (frac <= CRIT) return has("ruler") ? 2 : 1.5;
+    return Math.max(SLOW_MIN, 1 - (1 - SLOW_MIN) * Math.min(1, (frac - CRIT) / (1 - CRIT)));
+  }
+  // Shows a problem over the page; resolves with { ok, crit, power } or null if the player backed out.
   function ask(p, { title = "", art = "", cancel = false } = {}) {
     return new Promise((resolve) => {
       const started = performance.now();
       let typed = "", answered = false;
       const display = el("div", { class: "typed", "aria-live": "polite" }, "?");
-      const bar = el("div", { class: "quick-bar" }, el("span", {}));
+      const fill = el("span", { class: "fill" }), powerLabel = el("span", { class: "power" }, "");
+      const bar = el("div", { class: "quick-bar", "aria-hidden": "true" }, fill,
+        el("span", { class: "crit-zone", style: `width:${CRIT * 100}%` }, "⚡"), powerLabel);
+      let raf = 0;
+      const frac = () => (performance.now() - started) / 1000 / p.seconds;
+      function tick() {
+        const f = Math.min(1, frac()), pw = powerAt(f);
+        fill.style.width = (1 - f) * 100 + "%";
+        bar.classList.toggle("crit", f <= CRIT);
+        powerLabel.textContent = (f <= CRIT ? "⚡ " : "") + Math.round(pw * 100) + "%";
+        if (!answered && f < 1) raf = requestAnimationFrame(tick);
+      }
       const msg = el("p", { class: "ask-msg", "aria-live": "assertive" }, t("ndSolve"));
-      let answerBox;
-      if (prefs.mode === "choices") {
-        answerBox = el("div", { class: "choices" }, choices(p).map((n, i) =>
-          el("button", { class: "choice", type: "button", "data-key": String(i + 1), onclick: (e) => submit(n, e.currentTarget) }, fmt(n))));
-      } else {
+      // Answer modes: "choices" (tap one of 4), "keypad" (type it) or "both".
+      const useChoices = prefs.mode !== "keypad", useKeypad = prefs.mode !== "choices";
+      const answerBox = el("div", { class: "answers mode-" + prefs.mode });
+      if (useChoices) {
+        answerBox.append(el("div", { class: "choices" }, choices(p).map((n, i) =>
+          el("button", { class: "choice", type: "button", "data-key": String(i + 1), onclick: (e) => submit(n, e.currentTarget) }, fmt(n)))));
+      }
+      if (useKeypad) {
         const key = (label, fn, cls = "") => el("button", { class: "key " + cls, type: "button", onclick: fn }, label);
         const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => key(String(n), () => type(String(n))));
         keys.push(key("⌫", () => type("back"), "muted"), key("0", () => type("0")), key("✔", () => enter(), "go"));
-        answerBox = el("div", {}, display, el("div", { class: "keypad" }, keys),
-          prefs.level >= 3 ? el("div", { class: "buttons" }, key("−", () => type("-"), "muted wide")) : null);
+        answerBox.append(el("div", { class: "typing" }, display, el("div", { class: "keypad" }, keys),
+          prefs.level >= 3 ? el("div", { class: "buttons" }, key("−", () => type("-"), "muted wide")) : null));
       }
       const panel = el("div", { class: "ask", role: "dialog", "aria-modal": "true", "aria-label": t("ndSolve") },
         el("div", { class: "ask-head" }, el("span", { class: "ask-art" }, art), el("strong", {}, title),
@@ -291,9 +352,7 @@
         answerBox, msg);
       const overlay = el("div", { class: "overlay" }, panel);
       document.body.append(overlay);
-      if (prefs.quick) requestAnimationFrame(() => requestAnimationFrame(() => {
-        bar.firstChild.style.transitionDuration = p.seconds + "s"; bar.classList.add("run");
-      }));
+      if (prefs.quick) tick();
       const first = panel.querySelector(".choice, .key");
       if (first) first.focus({ preventScroll: true });
 
@@ -311,9 +370,9 @@
         if (answered) return;
         answered = true;
         panel.querySelector(".ask-head .btn")?.remove();
-        const ok = n === p.answer, quick = ok && prefs.quick && (performance.now() - started) / 1000 <= p.seconds;
-        record(p, ok, quick);
-        bar.classList.add("stop");
+        cancelAnimationFrame(raf);
+        const f = frac(), ok = n === p.answer, crit = ok && prefs.quick && f <= CRIT, power = ok ? powerAt(f) : 0.5;
+        record(p, ok, crit);
         panel.querySelectorAll(".choice").forEach((b) => {
           if (Number(b.textContent.replace("−", "-")) === p.answer) b.classList.add("right");
         });
@@ -321,13 +380,13 @@
         display.classList.add(ok ? "right" : "wrong");
         panel.classList.add(ok ? "good" : "bad");
         if (ok) {
-          (quick ? sfx.quick : sfx.right)();
-          msg.textContent = pickOne(t("ndRight")) + (quick ? " " + t("ndQuickHit") : "");
-          setTimeout(() => close({ ok, quick }), quick ? 900 : 700);
+          (crit ? sfx.quick : sfx.right)();
+          msg.textContent = pickOne(t("ndRight")) + (crit ? " " + t("ndQuickHit", Math.round(power * 100)) : power < 1 ? " " + t("ndPower", Math.round(power * 100)) : "");
+          setTimeout(() => close({ ok, crit, power }), crit ? 900 : 800);
         } else {
           sfx.wrong();
           msg.textContent = t("ndWrong", p.full);
-          panel.append(el("div", { class: "buttons" }, el("button", { class: "btn primary big", type: "button", onclick: () => close({ ok, quick }) }, t("ndOk"))));
+          panel.append(el("div", { class: "buttons" }, el("button", { class: "btn primary big", type: "button", onclick: () => close({ ok, crit, power }) }, t("ndOk"))));
           panel.querySelector(".btn.primary").focus();
         }
       }
@@ -335,7 +394,7 @@
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (answered) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); panel.querySelector(".btn.primary")?.click(); } return; }
         if (e.key === "Escape" && cancel) { e.preventDefault(); close(null); return; }
-        if (prefs.mode === "choices") {
+        if (!useKeypad) {
           const b = panel.querySelector(`.choice[data-key="${e.key}"]`);
           if (b) { e.preventDefault(); b.click(); }
           return;
@@ -347,6 +406,7 @@
       }
       document.addEventListener("keydown", onKey, true);
       function close(v) {
+        answered = true; cancelAnimationFrame(raf);
         document.removeEventListener("keydown", onKey, true);
         overlay.remove();
         resolve(v);
@@ -363,7 +423,7 @@
     });
     const cards = run.deck.map((c, i) => ({ id: c.id, up: c.up, k: i }));
     combat = {
-      kind, enemies, target: 0, turn: 1, energy: 3 + (has("battery") ? 1 : 0), maxEnergy: 3,
+      kind, enemies, biome: biomeOf(run.pos ? run.pos.r : 0).id, target: 0, turn: 1, energy: 3 + (has("battery") ? 1 : 0), maxEnergy: 3,
       hero: { block: has("book") ? 8 : 0, str: has("pencil") ? 1 : 0, weak: 0, vuln: 0, poison: 0, thorns: 0, plating: 0 },
       draw: shuffle(cards), hand: [], discard: [], gone: [], busy: false, owlUsed: false, msg: t("ndTapCard"),
     };
@@ -450,16 +510,15 @@
     const fx = fxOf(c);
     if (d.type === "power" || fx.exhaust) combat.gone.push(c); else combat.discard.push(c);
 
-    let mult = 1;
-    if (res.ok && res.quick) mult = has("ruler") ? 2 : 1.5;
-    if (!res.ok) {
-      if (has("owl") && !combat.owlUsed) { combat.owlUsed = true; combat.msg = t("ndOwlSave"); }
-      else mult = 0.5;
-    }
-    if (res.ok) combat.msg = res.quick ? t("ndQuickHit") : t("ndStreak", run.stats.streak);
-    else if (mult < 1) combat.msg = t("ndWrong", p.full);
+    // Right: power from the speed bar (100% when the bonus is off). Wrong: half power.
+    let mult = res.power, missed = !res.ok;
+    if (missed && has("owl") && !combat.owlUsed) { combat.owlUsed = true; mult = 1; missed = false; combat.msg = t("ndOwlSave"); }
+    else if (missed) combat.msg = t("ndWrong", p.full);
+    else if (res.crit) combat.msg = t("ndQuickHit", Math.round(mult * 100));
+    else if (mult < 1) combat.msg = t("ndPower", Math.round(mult * 100)) + " " + t("ndStreak", run.stats.streak);
+    else combat.msg = t("ndStreak", run.stats.streak);
     const scale = (n) => (mult === 1 ? n : mult < 1 ? Math.floor(n * mult) : Math.ceil(n * mult));
-    const half = (n) => (mult < 1 ? Math.floor(n / 2) : n);
+    const half = (n) => (missed ? Math.floor(n / 2) : n);
     const target = combat.enemies[combat.target];
     const targets = fx.all ? alive() : [target];
 
@@ -568,12 +627,13 @@
   function hud() {
     return el("div", { class: "hud" },
       el("span", { class: "hero-mini" }, run.hero),
-      el("span", { class: "pill hp", title: t("ndHp") }, `❤️ ${run.hp}/${run.maxHp}`),
-      el("span", { class: "pill", title: t("ndGold") }, `💰 ${run.gold}`),
-      run.pos ? el("span", { class: "pill" }, run.pos.r >= ROWS ? t("ndRoom").boss : t("ndFloor", floorNo())) : null,
-      el("span", { class: "charms", title: t("ndCharms") }, run.charms.map((c) => {
+      el("span", { class: "pill hp", "data-tip": t("ndHp") }, `❤️ ${run.hp}/${run.maxHp}`),
+      el("span", { class: "pill", "data-tip": t("ndGold") }, `💰 ${run.gold}`),
+      run.pos ? el("span", { class: "pill" }, biomeOf(run.pos.r).art + " " + t("ndBiomes")[biomeOf(run.pos.r).id] +
+        (run.pos.r >= ROWS ? "" : " · " + t("ndFloor", floorNo()))) : null,
+      el("span", { class: "charms" }, run.charms.map((c) => {
         const [name, text] = t("ndCharmText")[c];
-        return el("span", { class: "charm", title: `${name}: ${text}`, tabindex: 0 }, CHARMS[c].art);
+        return el("span", { class: "charm", "data-tip": `${name}: ${text}`, tabindex: 0 }, CHARMS[c].art);
       })),
       el("button", { class: "btn small", onclick: () => showDeck() }, `🃏 ${t("ndDeck")} ${run.deck.length}`));
   }
@@ -583,10 +643,11 @@
   function statuses(s) {
     const S = t("ndStatus"), icons = { block: "🛡️", str: "💪", weak: "🥀", vuln: "💔", poison: "☠️", thorns: "🌵", plating: "🐢" };
     return el("div", { class: "statuses" }, Object.keys(icons).filter((k) => s[k]).map((k) =>
-      el("span", { class: "status " + k, title: S[k], tabindex: 0 }, icons[k] + " " + s[k])));
+      el("span", { class: "status " + k, "data-tip": S[k], tabindex: 0 }, icons[k] + " " + s[k])));
   }
 
   function render() {
+    hideTip();
     main.replaceChildren();
     main.className = "nd screen-" + screen;
     ({ title: renderTitle, map: renderMap, combat: renderCombat, reward: renderReward, rest: renderRest,
@@ -611,7 +672,8 @@
     }, "checkbox")));
     const mode = el("div", { class: "opts row" },
       opt("mode", "choices", t("ndChoices"), prefs.mode === "choices", () => { prefs.mode = "choices"; savePrefs(); }),
-      opt("mode", "keypad", t("ndKeypad"), prefs.mode === "keypad", () => { prefs.mode = "keypad"; savePrefs(); }));
+      opt("mode", "keypad", t("ndKeypad"), prefs.mode === "keypad", () => { prefs.mode = "keypad"; savePrefs(); }),
+      opt("mode", "both", t("ndBoth"), prefs.mode === "both", () => { prefs.mode = "both"; savePrefs(); }));
     const monsters = el("div", { class: "opts row" }, t("ndMonsterLv").map((label, i) =>
       opt("monsters", i, label, prefs.monsters === i, () => { prefs.monsters = i; savePrefs(); })));
     const quick = el("div", { class: "opts row" }, opt("quick", "1", t("ndQuickOpt"), prefs.quick, (e) => { prefs.quick = e.target.checked; savePrefs(); }, "checkbox"));
@@ -658,7 +720,7 @@
       const k = n.r + "," + n.c, open = canKey.has(k), cur = run.pos && run.pos.r === n.r && run.pos.c === n.c;
       const b = el("button", {
         class: `node ${n.type}${open ? " open" : ""}${visited.has(k) ? " done" : ""}${cur ? " here" : ""}`,
-        type: "button", disabled: !open, title: t("ndRoom")[n.type], "aria-label": t("ndRoom")[n.type],
+        type: "button", disabled: !open, "data-tip": t("ndRoom")[n.type], "aria-label": t("ndRoom")[n.type],
         style: `left:${((n.c + 0.5) / COLS) * 100}%;top:${((n.r + 0.5) / (ROWS + 1)) * 100}%`,
         onclick: () => enterRoom(n),
       }, cur ? run.hero : ROOM_ART[n.type]);
@@ -666,7 +728,9 @@
     });
     const legend = el("div", { class: "legend" }, Object.keys(ROOM_ART).map((k) => el("span", {}, ROOM_ART[k] + " " + t("ndRoom")[k])));
     main.append(hud(), el("p", { class: "lead" }, t("ndChoosePath")),
-      el("div", { class: "map" }, svg, nodes), legend,
+      el("div", { class: "map" }, BIOMES.map((b) => el("div", { class: "zone biome-" + b.id,
+        style: `top:${(b.rows[0] / (ROWS + 1)) * 100}%;height:${((b.rows[1] - b.rows[0] + 1) / (ROWS + 1)) * 100}%` },
+        el("span", {}, b.art + " " + t("ndBiomes")[b.id]))), svg, nodes), legend,
       el("div", { class: "buttons" },
         el("button", { class: "btn small ghost", onclick: () => { if (confirm(t("ndGiveUpSure"))) { store(SAVE, null); run = null; go("title"); } } }, t("ndGiveUp"))));
     const here = main.querySelector(".node.open");
@@ -674,36 +738,47 @@
   }
 
   function intentEl(e) {
-    const m = e.intent, I = t("ndIntent"), parts = [], tips = [];
-    if (m.atk) { const n = monsterHit(e, m.atk); parts.push(`🗡️${n}${m.hits > 1 ? "×" + m.hits : ""}`); tips.push(I.atk); }
-    if (m.block) { parts.push("🛡️"); tips.push(I.block); }
-    if (m.str) { parts.push("💪"); tips.push(I.buff); }
-    if (m.weak || m.vuln || m.poison) { parts.push("🌀"); tips.push(I.debuff); }
-    return el("div", { class: "intent" + (m.atk ? " atk" : ""), title: tips.join(", "), tabindex: 0 }, parts.join(" "));
+    const m = e.intent, I = t("ndIntent"), S = t("ndStatus"), parts = [], tips = [];
+    if (m.atk) {
+      const n = monsterHit(e, m.atk), hits = m.hits > 1 ? "×" + m.hits : "";
+      parts.push(`🗡️${n}${hits}`); tips.push(`${I.atk}: 🗡️ ${n}${hits ? " " + hits : ""}`);
+    }
+    if (m.block) { parts.push("🛡️"); tips.push(`${I.block}: 🛡️ +${Math.round(m.block * HP_MULT[prefs.monsters])}`); }
+    if (m.str) { parts.push("💪"); tips.push(`${I.buff}: 💪 +${m.str}`); }
+    if (m.weak || m.vuln || m.poison) {
+      parts.push("🌀");
+      const curses = [["weak", "🥀"], ["vuln", "💔"], ["poison", "☠️"]].filter(([k]) => m[k]).map(([k, ic]) => `${ic} ${S[k]}`);
+      tips.push(`${I.debuff}:\n${curses.join("\n")}`);
+    }
+    return el("div", { class: "intent" + (m.atk ? " atk" : ""), "data-tip": tips.join("\n"), tabindex: 0 }, parts.join(" "));
   }
+
   function renderCombat() {
     const c = combat, N = t("ndMonsterNames");
     const hero = el("div", { class: "fighter hero", "data-who": "hero" },
       el("div", { class: "avatar" }, run.hero), bar(run.hp, run.maxHp, "hp"),
-      c.hero.block ? el("div", { class: "block-badge" }, "🛡️ " + c.hero.block) : null, statuses(Object.assign({}, c.hero, { block: 0 })));
+      c.hero.block ? el("div", { class: "block-badge", "data-tip": t("ndStatus").block, tabindex: 0 }, "🛡️ " + c.hero.block) : null, statuses(Object.assign({}, c.hero, { block: 0 })));
     const enemies = c.enemies.map((e, i) => el("button", {
       class: `fighter enemy${e.hp <= 0 ? " dead" : ""}${i === c.target && e.hp > 0 ? " target" : ""}${MONSTERS[e.id].boss ? " boss" : ""}`,
       type: "button", "data-who": "e" + i, disabled: e.hp <= 0, "aria-label": `${N[e.id]} ${e.hp}/${e.maxHp}`,
       onclick: () => { c.target = i; sfx.card(); render(); },
     }, e.hp > 0 ? intentEl(e) : null, el("div", { class: "avatar" }, e.art), el("div", { class: "fname" }, N[e.id]),
-      bar(e.hp, e.maxHp, "hp"), e.block ? el("div", { class: "block-badge" }, "🛡️ " + e.block) : null,
+      bar(e.hp, e.maxHp, "hp"), e.block ? el("div", { class: "block-badge", "data-tip": t("ndStatus").block }, "🛡️ " + e.block) : null,
       statuses(Object.assign({}, e, { block: 0 }))));
     const hand = el("div", { class: "hand" }, c.hand.map((card, i) => cardEl(card, {
       disabled: c.busy, class: `ndcard ${CARDS[card.id].type}${card.up ? " up" : ""}${CARDS[card.id].cost > c.energy ? " pricey" : ""}`,
       onclick: () => playCard(i),
-    })));
+    }, c.hero)));
     main.append(hud(),
-      el("div", { class: "arena" }, hero, el("div", { class: "enemies" }, enemies)),
+      el("div", { class: "arena biome-" + c.biome },
+        el("div", { class: "scenery", "aria-hidden": "true" }, SCENERY[c.biome].map((s, i) => el("span", { class: "deco d" + i }, s))),
+        el("span", { class: "biome-name" }, t("ndBiomes")[c.biome]),
+        hero, el("div", { class: "enemies" }, enemies)),
       el("p", { class: "combat-msg", "aria-live": "polite" }, c.msg),
       el("div", { class: "controls" },
-        el("span", { class: "energy", title: t("ndEnergy") }, `⚡ ${c.energy}/${c.maxEnergy}`),
-        el("button", { class: "pile", type: "button", title: t("ndDrawPile"), onclick: () => showDeck(c.draw, t("ndDrawPile")) }, `📚 ${c.draw.length}`),
-        el("button", { class: "pile", type: "button", title: t("ndDiscardPile"), onclick: () => showDeck(c.discard, t("ndDiscardPile")) }, `🗑️ ${c.discard.length}`),
+        el("span", { class: "energy", "data-tip": t("ndEnergy") }, `⚡ ${c.energy}/${c.maxEnergy}`),
+        el("button", { class: "pile", type: "button", "data-tip": t("ndDrawPile"), onclick: () => showDeck(c.draw, t("ndDrawPile")) }, `📚 ${c.draw.length}`),
+        el("button", { class: "pile", type: "button", "data-tip": t("ndDiscardPile"), onclick: () => showDeck(c.discard, t("ndDiscardPile")) }, `🗑️ ${c.discard.length}`),
         el("button", { class: "btn primary", disabled: c.busy, onclick: endTurn }, t("ndEndTurn"))),
       hand);
   }
