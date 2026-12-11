@@ -16,7 +16,8 @@
     [[3, 12, 3, 12], [12, 30, 3, 9], [11, 25, 11, 19]],
   ];
   // Seconds for the quick-answer bonus.
-  const QUICK = [14, 12, 10, 10];
+  const QUICK = [20, 17, 14, 14];
+  const CRIT_BASE = [14, 12, 10, 10];
   const SIGN = { "+": "+", "-": "−", "*": "×", "/": "÷" };
 
   function addition(L, T) {
@@ -80,7 +81,9 @@
     return {
       text, answer: p.a, op: p.op, alt: p.alt || [],
       full: (p.full || `${text} = ${p.a}`).replace(/-(\d)/g, "−$1"),
-      seconds: QUICK[L] + (T - 1) * 5,
+      seconds: QUICK[L] + (T - 1) * 7,
+      // The critical window stays as short as it was before the timer got longer.
+      critSeconds: 0.2 * (CRIT_BASE[L] + (T - 1) * 5),
     };
   }
 
