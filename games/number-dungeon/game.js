@@ -305,10 +305,11 @@
       if (!s.missed.includes(p.full)) { s.missed.push(p.full); if (s.missed.length > 12) s.missed.shift(); }
     }
   }
-  // Speed bonus: answering inside the first CRIT part of the bar is a critical hit; after that the
+  // Speed bonus: answering inside the critical window (p.critSeconds, a fixed few seconds at the
+  // start of the bar) is a critical hit; after that the
   // power slides from 100% down to SLOW_MIN when the bar runs out.
-  const CRIT = 0.2, SLOW_MIN = 0.6;
-  function powerAt(frac) {
+  const SLOW_MIN = 0.6;
+  function powerAt(frac, CRIT) {
     if (!prefs.quick) return 1;
     if (frac <= CRIT) return has("ruler") ? 2 : 1.5;
     return Math.max(SLOW_MIN, 1 - (1 - SLOW_MIN) * Math.min(1, (frac - CRIT) / (1 - CRIT)));
@@ -319,13 +320,14 @@
       const started = performance.now();
       let typed = "", answered = false;
       const display = el("div", { class: "typed", "aria-live": "polite" }, "?");
+      const CRIT = p.critSeconds / p.seconds;
       const fill = el("span", { class: "fill" }), powerLabel = el("span", { class: "power" }, "");
       const bar = el("div", { class: "quick-bar", "aria-hidden": "true" }, fill,
         el("span", { class: "crit-zone", style: `width:${CRIT * 100}%` }, "⚡"), powerLabel);
       let raf = 0;
       const frac = () => (performance.now() - started) / 1000 / p.seconds;
       function tick() {
-        const f = Math.min(1, frac()), pw = powerAt(f);
+        const f = Math.min(1, frac()), pw = powerAt(f, CRIT);
         fill.style.width = (1 - f) * 100 + "%";
         bar.classList.toggle("crit", f <= CRIT);
         powerLabel.textContent = (f <= CRIT ? "⚡ " : "") + Math.round(pw * 100) + "%";
@@ -373,7 +375,7 @@
         answered = true;
         panel.querySelector(".ask-head .btn")?.remove();
         cancelAnimationFrame(raf);
-        const f = frac(), ok = n === p.answer, crit = ok && prefs.quick && f <= CRIT, power = ok ? powerAt(f) : 0.5;
+        const f = frac(), ok = n === p.answer, crit = ok && prefs.quick && f <= CRIT, power = ok ? powerAt(f, CRIT) : 0.5;
         record(p, ok, crit);
         panel.querySelectorAll(".choice").forEach((b) => {
           if (Number(b.textContent.replace("−", "-")) === p.answer) b.classList.add("right");
