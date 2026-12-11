@@ -1,14 +1,27 @@
-// Beat Pads: a DJ-style soundboard. 16 synthesized pads, played by tap, click
-// or keyboard, plus a 2-bar loop recorder whose content travels in the link.
+// Beat Pads: a DJ-style soundboard. 16 synthesized pads, a piano scale and a
+// row of pads you record yourself, played by tap, click or keyboard, plus a
+// loop recorder with up to 8 channels that travel in the link.
 (function () {
   "use strict";
   const t = I18N.t;
-  const { voices, click } = BeatSounds;
-  const STEPS = 32;            // 2 bars of 16th notes
-  const LOOKAHEAD = 0.12;      // seconds of audio scheduled ahead
-  // Physical keys (KeyboardEvent.code), so the 4×4 block works on any layout.
+  const { voices, pianoKeys, click } = BeatSounds;
+  const BAR = 16;                 // 16th notes per bar
+  const LENGTHS = [1, 2, 4];      // channel lengths in bars
+  const DEFAULT_BARS = 2;
+  const MAX_CHANNELS = 8;
+  const CUSTOM = 4;               // recordable pads
+  const MAX_REC = 5;              // seconds per recorded sound
+  const LOOKAHEAD = 0.12;         // seconds of audio scheduled ahead
+
+  // Every playable sound has an index: 0–15 pads, 16–23 piano, 24–27 your sounds.
+  const PIANO0 = voices.length, CUSTOM0 = PIANO0 + pianoKeys.length, NSOUNDS = CUSTOM0 + CUSTOM;
+  // Physical keys (KeyboardEvent.code), so the blocks work on any layout.
   const CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "KeyQ", "KeyW", "KeyE", "KeyR",
-                 "KeyA", "KeyS", "KeyD", "KeyF", "KeyZ", "KeyX", "KeyC", "KeyV"];
+                 "KeyA", "KeyS", "KeyD", "KeyF", "KeyZ", "KeyX", "KeyC", "KeyV",
+                 "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal",
+                 "KeyG", "KeyH", "KeyJ", "KeyK"];
+  const DEFAULT_CAPS = { Minus: "-", Equal: "=" };
+  const keyLabel = (i) => DEFAULT_CAPS[CODES[i]] || CODES[i].replace(/^(Digit|Key)/, "");
 
   function el(tag, attrs = {}, ...kids) {
     const e = document.createElement(tag);
@@ -21,33 +34,58 @@
     e.append(...kids);
     return e;
   }
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const mod = (a, b) => ((a % b) + b) % b;
 
-  // ---- State (tempo and loop come from the link) ----
+  // ---- Channels, tempo and loop come from the link ----
+  let nextId = 1;
+  const channel = (bars = DEFAULT_BARS, muted = false, hits = []) => ({ id: nextId++, bars, muted, hits });
   const hash = new URLSearchParams(location.hash.slice(1));
   const state = {
     bpm: clamp(Number(hash.get("b")) || 110, 60, 180),
-    loop: decodeLoop(hash.get("l") || ""), // [{ step, pad }]
+    channels: decodeChannels(hash),
+    sel: 0,
     playing: false, recording: false,
     volume: 0.8, filter: 1, echo: false, metronome: true,
-    history: [],
+    history: [],                  // [{ ch, hit }] for undo
+    custom: new Array(CUSTOM).fill(null), // AudioBuffers you recorded
   };
-  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  const sel = () => state.channels[state.sel];
+  const steps = (ch) => ch.bars * BAR;
 
-  // Loop in the link: each hit is two base-32 characters of step*16+pad.
-  function encodeLoop(loop) {
-    return loop.map((h) => (h.step * 16 + h.pad).toString(32).padStart(2, "0")).join("");
+  // Link format: c=<channel>.<channel>…, each "<bars><- or x for muted><hits>",
+  // a hit being 3 base-32 characters of step*32+sound. Old links used l= (one 2-bar channel).
+  function encodeChannels() {
+    return state.channels.map((ch) => ch.bars + (ch.muted ? "x" : "-") +
+      ch.hits.map((h) => (h.step * 32 + h.sound).toString(32).padStart(3, "0")).join("")).join(".");
   }
-  function decodeLoop(s) {
+  function decodeChannels(p) {
     const out = [];
-    for (let i = 0; i + 1 < s.length; i += 2) {
-      const v = parseInt(s.slice(i, i + 2), 32);
-      if (v >= 0 && v < STEPS * 16) out.push({ step: Math.floor(v / 16), pad: v % 16 });
+    for (const part of (p.get("c") || "").split(".").slice(0, MAX_CHANNELS)) {
+      const m = /^([0-9])([-x])([0-9a-v]*)$/.exec(part);
+      if (!m) continue;
+      const bars = LENGTHS.includes(Number(m[1])) ? Number(m[1]) : DEFAULT_BARS;
+      const hits = [];
+      for (let i = 0; i + 2 < m[3].length; i += 3) {
+        const v = parseInt(m[3].slice(i, i + 3), 32), step = Math.floor(v / 32), sound = v % 32;
+        if (step < bars * BAR && sound < NSOUNDS) hits.push({ step, sound });
+      }
+      out.push(channel(bars, m[2] === "x", hits));
     }
-    return out;
+    const legacy = p.get("l");
+    if (!out.length && legacy) {
+      const hits = [];
+      for (let i = 0; i + 1 < legacy.length; i += 2) {
+        const v = parseInt(legacy.slice(i, i + 2), 32);
+        if (v >= 0 && v < 32 * 16) hits.push({ step: Math.floor(v / 16), sound: v % 16 });
+      }
+      out.push(channel(2, false, hits));
+    }
+    return out.length ? out : [channel()];
   }
   function syncHash() {
     const p = new URLSearchParams({ b: state.bpm });
-    if (state.loop.length) p.set("l", encodeLoop(state.loop));
+    if (state.channels.some((ch) => ch.hits.length) || state.channels.length > 1) p.set("c", encodeChannels());
     history.replaceState(null, "", "#" + p.toString());
   }
 
@@ -82,38 +120,64 @@
     lp.Q.setTargetAtTime(state.filter > 0.98 ? 0.7 : 6, now, 0.03);
     echoSend.gain.setTargetAtTime(state.echo ? 0.45 : 0, now, 0.02);
   }
+  function playSound(i, when) {
+    if (i < PIANO0) voices[i].play(ctx, bus, when);
+    else if (i < CUSTOM0) pianoKeys[i - PIANO0].play(ctx, bus, when);
+    else {
+      const buf = state.custom[i - CUSTOM0];
+      if (!buf) return;
+      const s = ctx.createBufferSource(), g = ctx.createGain();
+      s.buffer = buf; g.gain.value = 0.9;
+      s.connect(g); g.connect(bus); s.start(when);
+    }
+  }
 
-  // ---- Markup ----
-  const padEls = voices.map((v, i) => {
-    const key = el("span", { class: "key" }, keyLabel(i));
-    const b = el("button", { class: "pad", type: "button", "data-group": v.group,
-      "aria-label": `${t("bpPads")[i]} (${keyLabel(i)})` }, key, el("span", { class: "name" }, t("bpPads")[i]));
-    b.addEventListener("pointerdown", (e) => { e.preventDefault(); hit(i); });
+  // ---- Markup: pads, your sounds, piano ----
+  const soundEls = [];  // the button for each sound index, to light up
+  function playable(b, i) {
+    b.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); hit(i); });
     b.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hit(i); } });
-    return b;
+    return (soundEls[i] = b);
+  }
+  const padEls = voices.map((v, i) => playable(el("button", { class: "pad", type: "button", "data-group": v.group },
+    el("span", { class: "key" }, keyLabel(i)), el("span", { class: "name" }, t("bpPads")[i])), i));
+  const grid = el("div", { class: "pad-grid", role: "group", "aria-label": t("bpPadsLabel") }, ...padEls);
+
+  const slots = Array.from({ length: CUSTOM }, (_, k) => {
+    const i = CUSTOM0 + k;
+    const name = el("span", { class: "name" });
+    const pad = playable(el("button", { class: "pad", type: "button", "data-group": "custom" },
+      el("span", { class: "key" }, keyLabel(i)), name), i);
+    const mic = el("button", { class: "slot-btn mic", type: "button", onclick: () => toggleMic(k) }, "🎙");
+    const del = el("button", { class: "slot-btn del", type: "button", title: t("bpDelete"), "aria-label": t("bpDelete"),
+      onclick: () => deleteSound(k) }, "✕");
+    return { box: el("div", { class: "slot" }, pad, mic, del), pad, name, mic, del };
   });
-  function keyLabel(i) { return CODES[i].replace(/^(Digit|Key)/, ""); }
+  const customRow = el("div", { class: "custom-row", role: "group", "aria-label": t("bpCustom") }, ...slots.map((s) => s.box));
+
+  const pianoEls = pianoKeys.map((_, k) => playable(el("button", { class: "piano-key", type: "button", "aria-label": t("bpNotes")[k] },
+    el("span", { class: "note" }, t("bpNotes")[k]), el("span", { class: "key" }, keyLabel(PIANO0 + k))), PIANO0 + k));
+  const piano = el("div", { class: "piano", role: "group", "aria-label": t("bpPiano") }, ...pianoEls);
+
   // Show the real key caps for this keyboard layout (e.g. A instead of Q on AZERTY).
   if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
     navigator.keyboard.getLayoutMap().then((map) => {
-      padEls.forEach((b, i) => {
+      soundEls.forEach((b, i) => {
         const k = map.get(CODES[i]);
-        if (!k) return;
-        b.querySelector(".key").textContent = k.toUpperCase();
-        b.setAttribute("aria-label", `${t("bpPads")[i]} (${k.toUpperCase()})`);
+        if (k) b.querySelector(".key").textContent = k.toUpperCase();
       });
     }).catch(() => {});
   }
 
-  const grid = el("div", { class: "pad-grid", role: "group", "aria-label": t("bpPadsLabel") }, ...padEls);
-  const strip = el("div", { class: "strip", "aria-hidden": "true" },
-    ...Array.from({ length: STEPS }, () => el("span")));
+  const strip = el("div", { class: "strip", "aria-hidden": "true" });
   const playBtn = el("button", { class: "btn primary", onclick: togglePlay }, t("bpPlay"));
   const recBtn = el("button", { class: "btn", onclick: toggleRec }, t("bpRec"));
   const undoBtn = el("button", { class: "btn", onclick: undo }, t("bpUndo"));
   const clearBtn = el("button", { class: "btn", onclick: clear }, t("bpClear"));
   const fsBtn = el("button", { class: "btn", onclick: present }, t("fullscreen"));
-  const stage = el("section", { class: "stage" }, grid, strip,
+  const stage = el("section", { class: "stage" },
+    el("div", { class: "deck" }, grid, customRow, piano),
+    strip,
     el("div", { class: "buttons" }, playBtn, recBtn, undoBtn, clearBtn, fsBtn),
     el("p", { class: "hint" }, t("bpTapHint")));
 
@@ -121,7 +185,7 @@
     const out = el("output", {}, fmt(value));
     const inp = el("input", { type: "range", min, max, step, value, "aria-label": label });
     inp.addEventListener("input", () => { const v = Number(inp.value); out.textContent = fmt(v); onInput(v); });
-    return { field: el("label", { class: "field" }, label, el("span", { class: "range" }, inp, out)), input: inp, out };
+    return el("label", { class: "field" }, label, el("span", { class: "range" }, inp, out));
   }
   const tempo = slider(t("bpTempo"), 60, 180, 1, state.bpm, (v) => `${v}`, setBpm);
   const vol = slider(t("bpVolume"), 0, 1, 0.01, state.volume, (v) => `${Math.round(v * 100)}%`, (v) => { state.volume = v; applyMix(); });
@@ -129,13 +193,17 @@
   const echoBox = el("input", { type: "checkbox", onchange: () => { state.echo = echoBox.checked; applyMix(); } });
   const clickBox = el("input", { type: "checkbox", checked: true, onchange: () => { state.metronome = clickBox.checked; } });
   const sound = el("div", { class: "panel" }, el("h2", {}, t("bpSound")),
-    vol.field, filt.field, el("label", { class: "field" }, t("bpEcho"), echoBox));
+    vol, filt, el("label", { class: "field" }, t("bpEcho"), echoBox),
+    el("p", { class: "hint" }, t("bpCustomHint")));
 
-  const countEl = el("p", { class: "hint", "aria-live": "polite" });
+  const channelList = el("ul", { class: "channels" });
+  const addBtn = el("button", { class: "btn", onclick: addChannel }, t("bpAddChannel"));
   const feedback = el("p", { class: "feedback", "aria-live": "polite" });
   const loopPanel = el("div", { class: "panel" }, el("h2", {}, t("bpLoop")),
-    tempo.field, el("label", { class: "field" }, t("bpClick"), clickBox),
-    el("p", { class: "hint" }, t("bpLoopHint")), countEl,
+    tempo, el("label", { class: "field" }, t("bpClick"), clickBox),
+    el("h3", { class: "sub" }, t("bpChannels")), channelList,
+    el("div", { class: "buttons", style: "justify-content:flex-start" }, addBtn),
+    el("p", { class: "hint" }, t("bpLoopHint")),
     el("p", { class: "hint" }, t("bpShareHint")),
     el("div", { class: "buttons", style: "justify-content:flex-start;margin-top:.5rem" },
       el("button", { class: "btn", onclick: share }, t("bpCopy"))),
@@ -158,52 +226,56 @@
     dialog);
   document.title = t("bpTitle") + " · " + t("portalTitle");
 
-  // ---- Playing pads ----
-  const flashTimers = [];
-  function flash(i) {
-    const b = padEls[i];
-    b.classList.remove("hit"); void b.offsetWidth; b.classList.add("hit");
-    clearTimeout(flashTimers[i]);
-    flashTimers[i] = setTimeout(() => b.classList.remove("hit"), 110);
+  function say(msg, kind = "") { feedback.className = "feedback " + kind; feedback.textContent = msg; }
+
+  // ---- Playing ----
+  const flashTimers = new Map();
+  function flash(node, ms = 110) {
+    node.classList.remove("hit"); void node.offsetWidth; node.classList.add("hit");
+    clearTimeout(flashTimers.get(node));
+    flashTimers.set(node, setTimeout(() => node.classList.remove("hit"), ms));
   }
   function hit(i) {
     const c = audio();
-    voices[i].play(c, bus, c.currentTime);
-    flash(i);
+    flash(soundEls[i]);
+    if (i >= CUSTOM0 && !state.custom[i - CUSTOM0]) { say(t("bpEmptySlot")); return; }
+    playSound(i, c.currentTime);
     if (state.recording && state.playing) record(i, c.currentTime);
   }
 
   // ---- Loop transport ----
-  // Absolute step n plays at t0 + n * stepDur; loop position is n % STEPS.
-  let t0 = 0, nextN = 0, timer = null, skip = new Set();
-  const visualQueue = [];
+  // Absolute step n plays at t0 + n * stepDur; each channel is at n % its length.
+  let t0 = 0, nextN = 0, timer = null;
+  const skip = new Set(), visualQueue = [];
   const stepDur = () => 60 / state.bpm / 4;
 
-  function record(pad, time) {
-    const n = Math.round((time - t0) / stepDur());
-    const step = ((n % STEPS) + STEPS) % STEPS;
-    if (state.loop.some((h) => h.step === step && h.pad === pad)) return;
-    const h = { step, pad };
-    state.loop.push(h);
-    state.history.push(h);
+  function record(sound, time) {
+    const ch = sel(), n = Math.round((time - t0) / stepDur()), step = mod(n, steps(ch));
+    if (ch.hits.some((h) => h.step === step && h.sound === sound)) return;
+    const h = { step, sound };
+    ch.hits.push(h);
+    state.history.push({ ch, hit: h });
     // Already heard live: don't play it again if that step hasn't been scheduled yet.
-    if (n >= nextN) skip.add(n + ":" + pad);
-    drawStrip(); syncHash();
+    if (n >= nextN) skip.add(`${n}:${ch.id}:${sound}`);
+    drawChannels(); drawStrip(); syncHash();
   }
 
   function schedule() {
     const now = ctx.currentTime;
     while (t0 + nextN * stepDur() < now + LOOKAHEAD) {
-      const n = nextN, when = Math.max(now, t0 + n * stepDur()), step = n % STEPS;
-      if (state.metronome && step % 4 === 0) click(ctx, master, when, step % 16 === 0);
-      const pads = [];
-      for (const h of state.loop) {
-        if (h.step !== step) continue;
-        if (skip.delete(n + ":" + h.pad)) continue;
-        voices[h.pad].play(ctx, bus, when);
-        pads.push(h.pad);
+      const n = nextN, when = Math.max(now, t0 + n * stepDur());
+      if (state.metronome && n % 4 === 0) click(ctx, master, when, n % BAR === 0);
+      const sounds = [], chans = [];
+      for (const ch of state.channels) {
+        if (ch.muted) continue;
+        const s = n % steps(ch);
+        for (const h of ch.hits) {
+          if (h.step !== s || skip.delete(`${n}:${ch.id}:${h.sound}`)) continue;
+          playSound(h.sound, when);
+          sounds.push(h.sound); chans.push(ch.id);
+        }
       }
-      visualQueue.push({ when, step, pads });
+      visualQueue.push({ when, n, sounds, chans });
       nextN++;
     }
   }
@@ -212,8 +284,9 @@
     while (visualQueue.length && visualQueue[0].when <= ctx.currentTime) {
       const v = visualQueue.shift();
       strip.querySelector(".now")?.classList.remove("now");
-      strip.children[v.step].classList.add("now");
-      v.pads.forEach(flash);
+      strip.children[v.n % steps(sel())]?.classList.add("now");
+      v.sounds.forEach((s) => flash(soundEls[s]));
+      v.chans.forEach((id) => { const row = channelList.querySelector(`[data-id="${id}"]`); if (row) flash(row, 90); });
     }
     requestAnimationFrame(draw);
   }
@@ -240,25 +313,73 @@
     drawTransport();
   }
   function setBpm(v) {
-    if (state.playing && ctx) {
-      // Keep the loop where it is: re-anchor t0 so step nextN stays at its time.
-      const nextTime = t0 + nextN * stepDur();
-      state.bpm = v;
-      t0 = nextTime - nextN * stepDur();
-    } else state.bpm = v;
+    // Keep the loop where it is: re-anchor t0 so step nextN stays at its time.
+    const nextTime = t0 + nextN * stepDur();
+    state.bpm = v;
+    if (state.playing) t0 = nextTime - nextN * stepDur();
     if (delayNode) delayNode.delayTime.setTargetAtTime(echoTime(), ctx.currentTime, 0.05);
     syncHash();
   }
   function undo() {
-    const h = state.history.pop() || state.loop[state.loop.length - 1];
-    if (!h) return;
-    state.loop = state.loop.filter((x) => x !== h);
-    drawStrip(); syncHash();
+    const last = state.history.pop();
+    if (last) last.ch.hits = last.ch.hits.filter((x) => x !== last.hit);
+    else sel().hits.pop();
+    drawChannels(); drawStrip(); syncHash();
   }
   function clear() {
-    state.loop = []; state.history = [];
-    drawStrip(); syncHash();
-    feedback.className = "feedback"; feedback.textContent = t("bpCleared");
+    const ch = sel();
+    ch.hits = [];
+    state.history = state.history.filter((h) => h.ch !== ch);
+    drawChannels(); drawStrip(); syncHash();
+    say(t("bpCleared"));
+  }
+
+  // ---- Channels ----
+  function addChannel() {
+    if (state.channels.length >= MAX_CHANNELS) return;
+    state.channels.push(channel());
+    state.sel = state.channels.length - 1;
+    drawChannels(); drawStrip(); syncHash();
+  }
+  function removeChannel(ch) {
+    if (state.channels.length <= 1) return;
+    const i = state.channels.indexOf(ch);
+    state.channels.splice(i, 1);
+    state.history = state.history.filter((h) => h.ch !== ch);
+    if (state.sel >= i && state.sel > 0) state.sel--;
+    drawChannels(); drawStrip(); syncHash();
+  }
+  function setLength(ch, bars) {
+    const old = steps(ch);
+    ch.bars = bars;
+    const len = steps(ch);
+    if (len > old) {
+      // Longer: repeat what's there to fill the new bars.
+      const base = ch.hits.slice();
+      for (let off = old; off < len; off += old) for (const h of base) ch.hits.push({ step: h.step + off, sound: h.sound });
+    } else ch.hits = ch.hits.filter((h) => h.step < len);
+    state.history = state.history.filter((h) => h.ch !== ch);
+    drawChannels(); drawStrip(); syncHash();
+  }
+  function drawChannels() {
+    channelList.replaceChildren(...state.channels.map((ch, i) => {
+      const pick = el("button", { class: "ch-pick", type: "button", "aria-pressed": String(i === state.sel),
+        onclick: () => { state.sel = i; drawChannels(); drawStrip(); } },
+        el("strong", {}, t("bpChannel", i + 1)), el("span", {}, t("bpSteps", ch.hits.length)));
+      const len = el("select", { "aria-label": t("bpLength"), onchange: () => setLength(ch, Number(len.value)) },
+        ...LENGTHS.map((b) => el("option", { value: b }, t("bpBars", b))));
+      len.value = ch.bars;
+      const mute = el("button", { class: "icon-btn ch-mute", type: "button", "aria-pressed": String(ch.muted),
+        title: t("bpMute"), "aria-label": t("bpMute"),
+        onclick: () => { ch.muted = !ch.muted; drawChannels(); syncHash(); } }, ch.muted ? "🔇" : "🔊");
+      const rm = el("button", { class: "icon-btn", type: "button", title: t("bpRemove"), "aria-label": t("bpRemove"),
+        disabled: state.channels.length <= 1, onclick: () => removeChannel(ch) }, "✕");
+      return el("li", { class: "ch" + (i === state.sel ? " sel" : "") + (ch.muted ? " muted" : ""), "data-id": ch.id },
+        pick, len, mute, rm);
+    }));
+    addBtn.disabled = state.channels.length >= MAX_CHANNELS;
+    undoBtn.disabled = !state.history.length && !sel().hits.length;
+    clearBtn.disabled = !sel().hits.length;
   }
 
   function drawTransport() {
@@ -269,19 +390,132 @@
     strip.classList.toggle("rec", state.recording);
   }
   function drawStrip() {
-    const used = new Set(state.loop.map((h) => h.step));
+    const ch = sel(), len = steps(ch), used = new Set(ch.hits.map((h) => h.step));
+    if (strip.children.length !== len) {
+      strip.replaceChildren(...Array.from({ length: len }, () => el("span")));
+      strip.style.gridTemplateColumns = `repeat(${len}, 1fr)`;
+    }
     [...strip.children].forEach((s, i) => s.classList.toggle("has", used.has(i)));
-    countEl.textContent = t("bpSteps", state.loop.length);
-    undoBtn.disabled = clearBtn.disabled = state.loop.length === 0;
+  }
+
+  // ---- Your sounds: recorded from the microphone, kept in this browser ----
+  const DB = "beat-pads", STORE = "sounds";
+  function db() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function store(k, value) {
+    try {
+      const d = await db();
+      const tx = d.transaction(STORE, "readwrite");
+      if (value) tx.objectStore(STORE).put(value, k); else tx.objectStore(STORE).delete(k);
+    } catch (e) { /* storage is optional */ }
+  }
+  async function loadSounds() {
+    try {
+      const d = await db();
+      const tx = d.transaction(STORE, "readonly");
+      await Promise.all(slots.map((_, k) => new Promise((res) => {
+        const r = tx.objectStore(STORE).get(k);
+        r.onsuccess = () => { if (r.result) state.custom[k] = toBuffer(r.result.data, r.result.rate); res(); };
+        r.onerror = () => res();
+      })));
+    } catch (e) { /* storage is optional */ }
+    drawSlots();
+  }
+  function toBuffer(data, rate) {
+    const b = new AudioBuffer({ length: data.length, sampleRate: rate, numberOfChannels: 1 });
+    b.copyToChannel(data, 0);
+    return b;
+  }
+
+  let mic = null; // the recording in progress
+  async function toggleMic(k) {
+    if (mic) { const same = mic.k === k; finishMic(); if (same) return; }
+    const c = audio();
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) { say(t("bpMicError"), "bad"); return; }
+    // Capture raw samples (no codecs involved), at most MAX_REC seconds.
+    const src = c.createMediaStreamSource(stream), node = c.createScriptProcessor(4096, 1, 1), sink = c.createGain();
+    sink.gain.value = 0;
+    const max = MAX_REC * c.sampleRate;
+    const m = mic = { k, stream, src, node, sink, chunks: [], len: 0, rate: c.sampleRate, started: performance.now() };
+    node.onaudioprocess = (e) => {
+      if (mic !== m) return;
+      const d = e.inputBuffer.getChannelData(0).slice(0, max - m.len);
+      m.chunks.push(d); m.len += d.length;
+      if (m.len >= max) finishMic();
+    };
+    src.connect(node); node.connect(sink); sink.connect(c.destination);
+    m.timer = setInterval(drawSlots, 100);
+    say(t("bpRecording", k + 1));
+    drawSlots();
+  }
+  function finishMic() {
+    if (!mic) return;
+    const m = mic; mic = null;
+    clearInterval(m.timer);
+    m.node.onaudioprocess = null;
+    m.src.disconnect(); m.node.disconnect(); m.sink.disconnect();
+    m.stream.getTracks().forEach((tr) => tr.stop());
+    if (m.cancel) return;
+    const all = new Float32Array(m.len);
+    let o = 0; for (const c of m.chunks) { all.set(c, o); o += c.length; }
+    const data = trim(all, m.rate);
+    if (!data) { say(t("bpTooQuiet"), "bad"); drawSlots(); return; }
+    state.custom[m.k] = toBuffer(data, m.rate);
+    store(m.k, { data, rate: m.rate });
+    say(t("bpSaved", m.k + 1), "ok");
+    drawSlots();
+  }
+  // Cut silence at both ends, fade the edges and bring the level up.
+  function trim(x, rate) {
+    let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+    if (peak < 0.01) return null;
+    const th = peak * 0.08;
+    let a = 0, b = x.length - 1;
+    while (a < b && Math.abs(x[a]) < th) a++;
+    while (b > a && Math.abs(x[b]) < th * 0.5) b--;
+    a = Math.max(0, a - Math.round(rate * 0.005));
+    b = Math.min(x.length, b + Math.round(rate * 0.08));
+    const out = x.slice(a, b), gain = Math.min(4, 0.9 / peak), fade = Math.min(out.length >> 1, Math.round(rate * 0.004));
+    for (let i = 0; i < out.length; i++) out[i] *= gain;
+    for (let i = 0; i < fade; i++) { out[i] *= i / fade; out[out.length - 1 - i] *= i / fade; }
+    return out;
+  }
+  function deleteSound(k) {
+    if (mic && mic.k === k) { mic.cancel = true; finishMic(); drawSlots(); return; }
+    state.custom[k] = null;
+    store(k, null);
+    drawSlots();
+  }
+  function drawSlots() {
+    slots.forEach((s, k) => {
+      const rec = !!mic && mic.k === k, has = !!state.custom[k];
+      s.box.classList.toggle("recording", rec);
+      s.box.classList.toggle("empty", !has && !rec);
+      s.mic.textContent = rec ? "⏹" : "🎙";
+      s.mic.title = rec ? t("bpRecStop") : t("bpRecSound");
+      s.mic.setAttribute("aria-label", s.mic.title);
+      s.del.hidden = !has && !rec;
+      s.name.textContent = rec
+        ? `● ${Math.max(0, MAX_REC - (performance.now() - mic.started) / 1000).toFixed(1)} s`
+        : has ? t("bpCustomName", k + 1) : t("bpEmpty1");
+    });
   }
 
   // ---- Sharing, fullscreen, rules ----
   async function share() {
-    if (!state.loop.length) { feedback.className = "feedback bad"; feedback.textContent = t("bpEmpty"); return; }
+    if (!state.channels.some((ch) => ch.hits.length)) { say(t("bpEmpty"), "bad"); return; }
     syncHash();
     try {
       await navigator.clipboard.writeText(location.href);
-      feedback.className = "feedback ok"; feedback.textContent = t("linkCopied");
+      say(t("linkCopied"), "ok");
     } catch (e) { prompt(t("copyPrompt"), location.href); }
   }
   function present() {
@@ -306,7 +540,8 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") document.body.classList.remove("presenting");
     if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.type !== "range") return;
+    const tg = e.target;
+    if (tg.tagName === "SELECT" || (tg.tagName === "INPUT" && tg.type !== "checkbox" && tg.type !== "range")) return;
     const i = CODES.indexOf(e.code);
     if (i >= 0) {
       e.preventDefault();
@@ -320,10 +555,14 @@
   window.addEventListener("blur", () => held.clear());
   window.addEventListener("hashchange", () => {
     const h = new URLSearchParams(location.hash.slice(1));
-    const l = h.get("l") || "";
-    if (l !== encodeLoop(state.loop)) { state.loop = decodeLoop(l); state.history = []; drawStrip(); }
+    if ((h.get("c") || "") === encodeChannels()) return;
+    state.channels = decodeChannels(h); state.sel = 0; state.history = [];
+    drawChannels(); drawStrip();
   });
 
   drawTransport();
+  drawChannels();
   drawStrip();
+  drawSlots();
+  loadSounds();
 })();

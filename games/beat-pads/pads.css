@@ -1,9 +1,12 @@
 /* Beat Pads: a 4×4 grid of sound pads plus a loop strip. Builds on shared/board.css. */
-.pad-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3%; padding: 4%;
-  width: min(100%, calc(100vh - 260px), 640px); min-width: min(100%, 280px);
-  aspect-ratio: 1; background: #22252d; border-radius: 18px;
+.deck {
+  display: flex; flex-direction: column; gap: 10px;
+  width: min(100%, 640px, calc((100vh - 150px) / 1.6)); min-width: min(100%, 300px);
   container-type: inline-size;
+}
+.pad-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3cqw; padding: 4cqw;
+  aspect-ratio: 1; background: #22252d; border-radius: 18px;
 }
 .pad {
   --c: #4dabf7;
@@ -31,11 +34,50 @@
 .pad[data-group="perc"] { --c: #fcc419; }
 .pad[data-group="tone"] { --c: #4dabf7; }
 .pad[data-group="fx"] { --c: #b197fc; }
+.pad[data-group="custom"] { --c: #63e6be; width: 100%; height: 100%; }
+
+/* Your sounds: a row of 4 recordable pads */
+.custom-row {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3cqw; padding: 3cqw 4cqw;
+  background: #22252d; border-radius: 18px; aspect-ratio: 4.6;
+}
+.slot { position: relative; }
+.slot.empty .pad { background: transparent; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent); }
+.slot.empty .pad .name { opacity: .6; }
+.slot.recording .pad { background: #c92a2a; animation: pulse 1s ease infinite; }
+@keyframes pulse { 50% { background: #e03131; } }
+.slot-btn {
+  position: absolute; top: 4%; width: 6.4cqw; height: 6.4cqw; min-width: 26px; min-height: 26px;
+  border: none; border-radius: 50%; cursor: pointer; font-size: 3.2cqw; line-height: 1;
+  background: rgba(0,0,0,.45); color: #fff; display: flex; align-items: center; justify-content: center;
+}
+.slot-btn.mic { right: 4%; }
+.slot-btn.del { top: auto; bottom: 6%; right: 4%; font-size: 2.6cqw; }
+.slot-btn[hidden] { display: none; }
+.slot-btn:hover { background: rgba(0,0,0,.7); }
+
+/* Piano: one octave of white keys */
+.piano {
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 10px;
+  background: #22252d; border-radius: 18px; aspect-ratio: 3.6;
+}
+.piano-key {
+  border: none; border-radius: 0 0 10px 10px; background: #fbfaf7; color: #1f2430; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4%;
+  padding-bottom: 8%; font-family: inherit; box-shadow: inset 0 -6px 0 #d9d4c8;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: background .25s ease, transform .08s ease;
+}
+.piano-key .note { font-weight: 700; font-size: 3.4cqw; }
+.piano-key .key { font-size: 2.6cqw; color: #667085; }
+.piano-key.hit { background: #d0ebff; transform: translateY(2px); box-shadow: inset 0 -2px 0 #a5d8ff; transition: none; }
+.piano-key:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 
 .strip {
   display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px;
   width: min(100%, 640px); height: 18px;
 }
+.strip:has(span:nth-child(33)) { gap: 1px; }
 .strip span { background: var(--line); border-radius: 2px; }
 .strip span:nth-child(4n+1) { background: color-mix(in srgb, var(--line) 60%, var(--muted)); }
 .strip span.has { background: var(--accent); }
@@ -47,6 +89,30 @@
 .field output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .field .range { display: flex; align-items: center; gap: .4rem; flex: 1; justify-content: flex-end; }
 
-body.presenting .pad-grid { width: min(92vw, 80vh); }
+body.presenting .deck { width: min(92vw, calc((100vh - 40px) / 1.6)); }
+
+/* Loop channels */
+.panel h3.sub { font-size: .9rem; margin: .9rem 0 .4rem; }
+.channels { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ch {
+  display: flex; align-items: center; gap: .35rem; padding: .25rem .35rem;
+  border: 1px solid var(--line); border-radius: 10px; transition: background .2s;
+}
+.ch.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ch.hit { background: color-mix(in srgb, var(--accent) 22%, transparent); transition: none; }
+.ch.muted .ch-pick { opacity: .5; }
+.ch-pick {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; min-width: 0;
+  border: none; background: none; color: var(--ink); cursor: pointer; text-align: left; padding: .15rem .25rem; font: inherit;
+}
+.ch-pick strong { font-size: .9rem; }
+.ch-pick span { font-size: .75rem; color: var(--muted); }
+.ch select {
+  font-size: .85rem; padding: .2rem .3rem; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.ch .icon-btn { font-size: 1rem; padding: .2rem .3rem; border-radius: 8px; }
+.ch .icon-btn:disabled { opacity: .3; cursor: default; }
+.ch-mute[aria-pressed="true"] { background: color-mix(in srgb, var(--miss) 18%, transparent); }
 /* Touch-only devices have no keys to show. */
-@media (hover: none) and (pointer: coarse) { .pad .key { visibility: hidden; } }
+@media (hover: none) and (pointer: coarse) { .pad .key, .piano-key .key { visibility: hidden; } }
