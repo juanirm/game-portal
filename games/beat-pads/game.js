@@ -28,7 +28,10 @@
                  "KeyG", "KeyH", "KeyJ", "KeyK",
                  "KeyT", "KeyY", "KeyI", "KeyO", "KeyP"];
   const DEFAULT_CAPS = { Minus: "-", Equal: "=" };
-  const keyLabel = (i) => DEFAULT_CAPS[CODES[i]] || CODES[i].replace(/^(Digit|Key)/, "");
+  const LIVE_CODES = ["KeyB", "KeyN", "KeyM", "Comma", "Period"];
+  const ALL_CODES = CODES.concat(LIVE_CODES);
+  Object.assign(DEFAULT_CAPS, { Comma: ",", Period: "." });
+  const keyLabel = (i) => DEFAULT_CAPS[ALL_CODES[i]] || ALL_CODES[i].replace(/^(Digit|Key)/, "");
   const soundName = (i) => i < PIANO0 ? t("bpPads")[i]
     : i < CUSTOM0 ? `${t("bpPiano")} ${t("bpNotes")[i - PIANO0]}`
     : i < SHARP0 ? t("bpCustomName", i - CUSTOM0 + 1)
@@ -48,17 +51,16 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const mod = (a, b) => ((a % b) + b) % b;
 
-  // ---- Effects per sound ----
-  // Each effect is stored as a small whole number so it fits one base-32 character in the link.
+  // ---- Sound settings per pad/key (set in edit mode) ----
+  // Each is stored as a small whole number so it fits one base-32 character in the link.
   const FX = [
     { id: "pitch", label: "bpPitch", min: -12, max: 12, def: 0, fmt: (v) => (v > 0 ? "+" : "") + v },
     { id: "level", label: "bpLevel", min: 0, max: 15, def: 10, fmt: (v) => `${v * 10}%` },
     { id: "pan", label: "bpPan", min: -5, max: 5, def: 0, fmt: (v) => v === 0 ? "C" : (v < 0 ? "L" : "R") + Math.abs(v * 20) },
-    { id: "drive", label: "bpDrive", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
-    { id: "verb", label: "bpReverb", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
-    { id: "echo", label: "bpEcho", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
     { id: "rev", label: "bpReverse", min: 0, max: 1, def: 0, toggle: true },
   ];
+  // The previous version's f= links had these 7 fields; only pitch, level, pan and reverse are kept.
+  const OLD_FX = ["pitch", "level", "pan", "drive", "verb", "echo", "rev"];
   const fxDefault = () => Object.fromEntries(FX.map((f) => [f.id, f.def]));
   const fxIsDefault = (fx) => FX.every((f) => fx[f.id] === f.def);
 
@@ -69,9 +71,11 @@
   const state = {
     bpm: clamp(Number(hash.get("b")) || 110, 60, 180),
     channels: decodeChannels(hash),
-    fx: decodeFx(hash.get("f") || ""),
+    fx: hash.get("e") != null ? decodeFx(hash.get("e"), FX.map((f) => f.id)) : decodeFx(hash.get("f") || "", OLD_FX),
     sel: 0,
-    fxSound: 0,                   // the sound the Effects panel edits (the last one played)
+    fxSound: -1,                  // the sound open in the edit popup
+    editMode: false,
+    stutter: 8,                   // stutter length: 1/4, 1/8 or 1/16 note
     playing: false, recording: false,
     volume: 0.8, filter: 1, echo: false, metronome: true,
     history: [],                  // [{ ch, hit }] for undo
@@ -112,19 +116,24 @@
     }
     return out.length ? out : [channel()];
   }
-  // f=: per sound, 2 characters of sound index then one character per effect (value - min).
+  // e=: per sound, 2 characters of sound index then one character per setting (value - min).
   function encodeFx() {
     return Object.entries(state.fx).filter(([, fx]) => !fxIsDefault(fx)).map(([i, fx]) =>
       Number(i).toString(32).padStart(2, "0") + FX.map((f) => (fx[f.id] - f.min).toString(32)).join("")).join("");
   }
-  function decodeFx(s) {
-    const out = {}, w = 2 + FX.length;
+  function decodeFx(s, ids) {
+    const out = {}, w = 2 + ids.length;
     for (let k = 0; k + w <= s.length; k += w) {
       const i = parseInt(s.slice(k, k + 2), 32);
       if (!(i >= 0 && i < NSOUNDS)) continue;
-      const fx = {};
-      FX.forEach((f, j) => { const v = parseInt(s[k + 2 + j], 32) + f.min; fx[f.id] = Number.isNaN(v) ? f.def : clamp(v, f.min, f.max); });
-      out[i] = fx;
+      const fx = fxDefault();
+      ids.forEach((id, j) => {
+        const f = FX.find((x) => x.id === id);
+        if (!f) return;
+        const v = parseInt(s[k + 2 + j], 32) + f.min;
+        if (!Number.isNaN(v)) fx[id] = clamp(v, f.min, f.max);
+      });
+      if (!fxIsDefault(fx)) out[i] = fx;
     }
     return out;
   }
@@ -132,7 +141,7 @@
     const p = new URLSearchParams({ b: state.bpm });
     if (state.channels.some((ch) => ch.hits.length) || state.channels.length > 1) p.set("k", encodeChannels());
     const f = encodeFx();
-    if (f) p.set("f", f);
+    if (f) p.set("e", f);
     history.replaceState(null, "", "#" + p.toString());
   }
 
@@ -170,8 +179,12 @@
     return r;
   }
 
-  // ---- Audio graph: sounds -> filter -> (dry + echo) -> volume -> limiter, plus reverb ----
-  let ctx, bus, lp, echoSend, master, delayNode, reverb, openHat = null;
+  // ---- Audio graph ----
+  // sounds -> bus -> bitcrush -> sweep filter -> stutter -> master filter -> tape stop -> volume -> limiter,
+  // with the reverb throw sent from after the sweep, and the master echo after tape stop.
+  let ctx, bus, lp, echoSend, master, delayNode, openHat = null;
+  const live = {};          // live-effect nodes
+  const active = new Set(); // buffer sources still playing, so tape stop can slow them down
   // Echo follows the tempo: a dotted eighth, the classic DJ delay.
   const echoTime = () => Math.min(0.99, (60 / state.bpm) * 0.75);
   function audio() {
@@ -179,6 +192,33 @@
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
     bus = ctx.createGain();
     lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 6;
+    // Bitcrush: a 4-bit staircase, crossfaded with the dry sound.
+    const crushDry = ctx.createGain(), crushWet = ctx.createGain(), crusher = ctx.createWaveShaper();
+    const steps = new Float32Array(4096);
+    for (let i = 0; i < 4096; i++) steps[i] = Math.round((i / 2048 - 1) * 7) / 7;
+    crusher.curve = steps; crushWet.gain.value = 0;
+    // Filter sweep.
+    const sweep = ctx.createBiquadFilter();
+    sweep.type = "lowpass"; sweep.frequency.value = 20000; sweep.Q.value = 1;
+    bus.connect(crushDry); crushDry.connect(sweep);
+    bus.connect(crusher); crusher.connect(crushWet); crushWet.connect(sweep);
+    // Stutter: a delay line that captures one slice and loops it with full feedback.
+    const stDry = ctx.createGain(), stIn = ctx.createGain(), stDelay = ctx.createDelay(2), stFb = ctx.createGain(), stOut = ctx.createGain();
+    stIn.gain.value = 0; stFb.gain.value = 0; stOut.gain.value = 0;
+    sweep.connect(stDry); stDry.connect(lp);
+    sweep.connect(stIn); stIn.connect(stDelay); stDelay.connect(stFb); stFb.connect(stDelay); stDelay.connect(stOut); stOut.connect(lp);
+    // Reverb throw: a convolver with a made-up 3 s room (decaying stereo noise).
+    const reverb = ctx.createConvolver(), throwSend = ctx.createGain();
+    const len = Math.round(ctx.sampleRate * 3), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+    }
+    reverb.buffer = ir; throwSend.gain.value = 0;
+    sweep.connect(throwSend); throwSend.connect(reverb); reverb.connect(lp);
+    // Tape stop.
+    const tape = ctx.createGain();
+    Object.assign(live, { crushDry, crushWet, sweep, stDry, stIn, stDelay, stFb, stOut, throwSend, tape });
     master = ctx.createGain();
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -6; limiter.ratio.value = 12;
@@ -186,18 +226,9 @@
     delay.delayTime.value = echoTime();
     echoSend = ctx.createGain();
     fb.gain.value = 0.38;
-    bus.connect(lp); lp.connect(master);
-    lp.connect(echoSend); echoSend.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(master);
+    lp.connect(tape); tape.connect(master);
+    tape.connect(echoSend); echoSend.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(master);
     master.connect(limiter); limiter.connect(ctx.destination);
-    // Reverb: a convolver with a made-up 2.5 s room (decaying stereo noise).
-    reverb = ctx.createConvolver();
-    const len = Math.round(ctx.sampleRate * 2.5), ir = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = ir.getChannelData(c);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-    }
-    reverb.buffer = ir;
-    reverb.connect(bus);
     applyMix();
     return ctx;
   }
@@ -210,47 +241,102 @@
     lp.Q.setTargetAtTime(state.filter > 0.98 ? 0.7 : 6, now, 0.03);
     echoSend.gain.setTargetAtTime(state.echo ? 0.45 : 0, now, 0.02);
   }
-  const driveCurves = {};
-  function driveCurve(d) {
-    if (driveCurves[d]) return driveCurves[d];
-    const k = 1 + d * 3, c = new Float32Array(1024), norm = Math.tanh(k);
-    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(k * x) / norm; }
-    return (driveCurves[d] = c);
-  }
   function playSound(i, when) {
     const fx = fxOf(i);
     const buf = rendered || isCustom(i) ? bufferOf(i, fx.rev) : null;
     if (isCustom(i) && !buf) return;
-    // Per-sound chain: source (pitch) -> drive -> level -> pan -> bus, with reverb and echo sends.
+    // Per-sound chain: source (pitch, reverse) -> level -> pan -> bus.
     const out = ctx.createGain();
     out.gain.value = fx.level / 10 * (isCustom(i) ? 0.9 : 1);
-    let head = out;
-    if (fx.drive) {
-      const sh = ctx.createWaveShaper();
-      sh.curve = driveCurve(fx.drive); sh.oversample = "2x";
-      sh.connect(out); head = sh;
-    }
     let tail = out;
     if (fx.pan && ctx.createStereoPanner) {
       const p = ctx.createStereoPanner();
       p.pan.value = fx.pan / 5; out.connect(p); tail = p;
     }
     tail.connect(bus);
-    if (fx.verb) { const s = ctx.createGain(); s.gain.value = fx.verb / 10; tail.connect(s); s.connect(reverb); }
-    if (fx.echo) { const s = ctx.createGain(); s.gain.value = fx.echo / 10 * 0.8; tail.connect(s); s.connect(delayNode); }
     if (i === HAT && openHat) { openHat.gain.setTargetAtTime(0, when, 0.01); openHat = null; }
     if (i === OPEN_HAT) openHat = out;
     if (buf) {
       const s = ctx.createBufferSource();
       s.buffer = buf; s.playbackRate.value = Math.pow(2, fx.pitch / 12);
-      s.connect(head); s.start(when);
-    } else synth(i).play(ctx, head, when); // buffers not rendered yet
+      s.connect(out); s.start(when);
+      active.add(s); s.onended = () => active.delete(s);
+    } else synth(i).play(ctx, out, when); // buffers not rendered yet
+  }
+
+  // ---- Live effects: active while a button (or its key) is held ----
+  const stepAt = (time) => state.playing ? t0 + Math.ceil((time - t0) / stepDur() - 0.01) * stepDur() : time;
+  function ramp(param, value, time, secs) {
+    param.cancelScheduledValues(time);
+    param.setValueAtTime(param.value, time);
+    param.linearRampToValueAtTime(value, time + secs);
+  }
+  const LIVE = [
+    { id: "sweep", code: "KeyB", label: "bpFxSweep",
+      on(t) {
+        const f = live.sweep.frequency;
+        f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(300, t + 1.6);
+        live.sweep.Q.setTargetAtTime(9, t, 0.3);
+      },
+      off(t) {
+        const f = live.sweep.frequency;
+        f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(20000, t + 0.3);
+        live.sweep.Q.setTargetAtTime(1, t, 0.05);
+      } },
+    { id: "stutter", code: "KeyN", label: "bpFxStutter",
+      on(now) {
+        // Capture one slice from the next 16th note, then repeat it.
+        const L = (60 / state.bpm) * 4 / state.stutter, t = stepAt(now);
+        live.stDelay.delayTime.setValueAtTime(L, now);
+        ramp(live.stIn.gain, 1, t, 0.003); ramp(live.stIn.gain, 0, t + L - 0.003, 0.003);
+        live.stFb.gain.setValueAtTime(1, t);
+        ramp(live.stOut.gain, 1, t + L, 0.003); ramp(live.stDry.gain, 0, t + L, 0.003);
+      },
+      off(t) {
+        ramp(live.stIn.gain, 0, t, 0.003); ramp(live.stOut.gain, 0, t, 0.006);
+        ramp(live.stFb.gain, 0, t, 0.006); ramp(live.stDry.gain, 1, t, 0.006);
+      } },
+    { id: "tape", code: "KeyM", label: "bpFxTape",
+      on(t) {
+        ramp(live.tape.gain, 0, t, 0.9);
+        for (const s of active) { ramp(s.playbackRate, 0.05, t, 0.9); s.slowed = true; }
+      },
+      off(t) {
+        ramp(live.tape.gain, 1, t, 0.06);
+        for (const s of active) if (s.slowed) try { s.stop(t + 0.04); } catch (e) { /* already stopped */ }
+      } },
+    { id: "crush", code: "Comma", label: "bpFxCrush",
+      on(t) { ramp(live.crushWet.gain, 0.8, t, 0.01); ramp(live.crushDry.gain, 0, t, 0.01); },
+      off(t) { ramp(live.crushWet.gain, 0, t, 0.01); ramp(live.crushDry.gain, 1, t, 0.01); } },
+    { id: "throw", code: "Period", label: "bpFxThrow",
+      on(t) { ramp(live.throwSend.gain, 1.3, t, 0.03); },
+      off(t) { ramp(live.throwSend.gain, 0, t, 0.08); } },
+  ];
+  const liveOn = new Set();
+  function liveStart(k) {
+    if (liveOn.has(k)) return;
+    const c = audio();
+    liveOn.add(k); LIVE[k].on(c.currentTime); liveEls[k].classList.add("on");
+  }
+  function liveStop(k) {
+    if (!liveOn.has(k)) return;
+    liveOn.delete(k); LIVE[k].off(ctx.currentTime); liveEls[k].classList.remove("on");
   }
 
   // ---- Markup: pads, your sounds, piano ----
   const soundEls = [];  // the button for each sound index, to light up
   function playable(b, i) {
-    b.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); hit(i); });
+    let press = null;
+    const cancelPress = () => { clearTimeout(press); press = null; };
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button > 0) return;
+      e.preventDefault();
+      hit(i, true);
+      // Long press opens the sound's settings.
+      if (!state.editMode) press = setTimeout(() => { press = null; openEdit(i); }, 500);
+    });
+    for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, cancelPress);
+    b.addEventListener("contextmenu", (e) => { e.preventDefault(); cancelPress(); openEdit(i); });
     b.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hit(i); } });
     b.dataset.sound = i;
     return (soundEls[i] = b);
@@ -290,8 +376,26 @@
         const k = map.get(CODES[i]);
         if (k) b.querySelector(".key").textContent = k.toUpperCase();
       });
+      liveEls.forEach((b, k) => {
+        const c = map.get(LIVE_CODES[k]);
+        if (c) b.querySelector(".key").textContent = c.toUpperCase();
+      });
     }).catch(() => {});
   }
+
+  const liveEls = LIVE.map((f, k) => {
+    const b = el("button", { class: "live-btn", type: "button", "data-fx": f.id },
+      el("span", { class: "name" }, t(f.label)), el("span", { class: "key" }, keyLabel(CODES.length + k)));
+    b.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); b.setPointerCapture?.(e.pointerId); liveStart(k); });
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => liveStop(k));
+    b.addEventListener("contextmenu", (e) => e.preventDefault());
+    return b;
+  });
+  const rateEls = [4, 8, 16].map((r) => el("button", { class: "rate", type: "button", "aria-pressed": String(r === state.stutter),
+    onclick: () => { state.stutter = r; rateEls.forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.r == r))); } }, `1/${r}`));
+  rateEls.forEach((x, k) => (x.dataset.r = [4, 8, 16][k]));
+  const liveBar = el("div", { class: "live-bar", role: "group", "aria-label": t("bpLiveFx") },
+    ...liveEls, el("div", { class: "rates", role: "group", "aria-label": t("bpFxStutter") }, ...rateEls));
 
   const lanes = el("div", { class: "lanes" });
   const playBtn = el("button", { class: "btn primary", onclick: togglePlay }, t("bpPlay"));
@@ -299,11 +403,14 @@
   const undoBtn = el("button", { class: "btn", onclick: undo }, t("bpUndo"));
   const clearBtn = el("button", { class: "btn", onclick: clear }, t("bpClear"));
   const fsBtn = el("button", { class: "btn", onclick: present }, t("fullscreen"));
+  const editBtn = el("button", { class: "btn", "aria-pressed": "false", onclick: toggleEdit }, t("bpEditMode"));
+  const stageHint = el("p", { class: "hint" }, t("bpTapHint"));
   const stage = el("section", { class: "stage" },
     el("div", { class: "deck" }, grid, customRow, piano),
+    liveBar,
     lanes,
-    el("div", { class: "buttons" }, playBtn, recBtn, undoBtn, clearBtn, fsBtn),
-    el("p", { class: "hint" }, t("bpTapHint")));
+    el("div", { class: "buttons" }, playBtn, recBtn, undoBtn, clearBtn, editBtn, fsBtn),
+    stageHint);
 
   function slider(label, min, max, step, value, fmt, onInput) {
     const out = el("output", {}, fmt(value));
@@ -322,12 +429,7 @@
     vol, filt, el("label", { class: "field" }, t("bpEchoAll"), echoBox),
     el("p", { class: "hint" }, t("bpCustomHint")));
 
-  // Effects panel: edits the sound picked in the list, which follows the last sound played.
-  const fxPick = el("select", { "aria-label": t("bpFxFor"), onchange: () => { state.fxSound = Number(fxPick.value); drawFx(); } },
-    el("optgroup", { label: t("bpPadsLabel") }, ...voices.map((_, i) => el("option", { value: i }, soundName(i)))),
-    el("optgroup", { label: t("bpPiano") }, ...[16, 28, 17, 29, 18, 19, 30, 20, 31, 21, 32, 22, 23]
-      .map((i) => el("option", { value: i }, soundName(i)))),
-    el("optgroup", { label: t("bpCustom") }, ...slots.map((_, k) => el("option", { value: CUSTOM0 + k }, soundName(CUSTOM0 + k)))));
+  // Edit popup: the settings of one sound, opened from edit mode, a long press or a right-click.
   const fxFields = FX.map((f) => {
     if (f.toggle) {
       const box = el("input", { type: "checkbox", onchange: () => setFx(f.id, box.checked ? 1 : 0) });
@@ -337,12 +439,15 @@
     }
     return slider(t(f.label), f.min, f.max, 1, f.def, f.fmt, (v) => setFx(f.id, v));
   });
-  const fxPanel = el("div", { class: "panel" }, el("h2", {}, t("bpEffects")),
-    el("label", { class: "field" }, t("bpFxFor"), fxPick), ...fxFields,
-    el("div", { class: "buttons", style: "justify-content:space-between;align-items:center;margin-top:.4rem" },
-      el("button", { class: "btn", onclick: () => hit(state.fxSound) }, t("bpFxTry")),
-      el("button", { class: "btn", onclick: resetFx }, t("bpFxReset"))),
-    el("p", { class: "hint" }, t("bpFxHint")));
+  const popTitle = el("h2", {});
+  const pop = el("div", { class: "fx-pop", role: "dialog", hidden: true },
+    el("div", { class: "pop-head" }, popTitle,
+      el("button", { class: "icon-btn", type: "button", "aria-label": t("close"), onclick: closeEdit }, "✕")),
+    ...fxFields,
+    el("div", { class: "buttons", style: "justify-content:space-between;margin-top:.5rem" },
+      el("button", { class: "btn", type: "button", onclick: () => { audio(); playSound(state.fxSound, ctx.currentTime); flash(soundEls[state.fxSound]); } }, "▶"),
+      el("button", { class: "btn", type: "button", onclick: resetFx }, t("bpFxReset")),
+      el("button", { class: "btn primary", type: "button", onclick: closeEdit }, t("bpFxDone"))));
 
   const channelList = el("ul", { class: "channels" });
   const addBtn = el("button", { class: "btn", onclick: addChannel }, t("bpAddChannel"));
@@ -370,8 +475,8 @@
       el("h1", {}, "🎛️ " + t("bpTitle")),
       el("div", { class: "topbar-right" }, I18N.selector(),
         el("button", { class: "btn", onclick: openRules }, "📖 " + t("howToPlay")))),
-    el("main", { class: "layout" }, stage, el("aside", { class: "side" }, loopPanel, fxPanel, sound)),
-    dialog);
+    el("main", { class: "layout" }, stage, el("aside", { class: "side" }, loopPanel, sound)),
+    dialog, pop);
   document.title = t("bpTitle") + " · " + t("portalTitle");
 
   function say(msg, kind = "") { feedback.className = "feedback " + kind; feedback.textContent = msg; }
@@ -384,12 +489,37 @@
   }
   function resetFx() { delete state.fx[state.fxSound]; drawFx(); syncHash(); }
   function drawFx() {
-    const fx = fxOf(state.fxSound);
-    fxPick.value = state.fxSound;
-    FX.forEach((f, j) => fxFields[j].set(fx[f.id]));
-    soundEls.forEach((b) => b.classList.toggle("editing", Number(b.dataset.sound) === state.fxSound));
+    if (state.fxSound >= 0) {
+      const fx = fxOf(state.fxSound);
+      FX.forEach((f, j) => fxFields[j].set(fx[f.id]));
+    }
+    soundEls.forEach((b) => b.classList.toggle("editing", !pop.hidden && Number(b.dataset.sound) === state.fxSound));
     markFx();
   }
+  function openEdit(i) {
+    state.fxSound = i;
+    popTitle.textContent = soundName(i);
+    pop.hidden = false;
+    drawFx();
+    // Place the popup next to the pad: below it if there is room, otherwise above.
+    const r = soundEls[i].getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, m = 8;
+    const left = clamp(r.left + r.width / 2 - pw / 2, m, innerWidth - pw - m);
+    const top = r.bottom + m + ph <= innerHeight ? r.bottom + m : Math.max(m, r.top - ph - m);
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+  }
+  function closeEdit() { pop.hidden = true; drawFx(); }
+  function toggleEdit() {
+    state.editMode = !state.editMode;
+    document.body.classList.toggle("edit-mode", state.editMode);
+    editBtn.setAttribute("aria-pressed", String(state.editMode));
+    editBtn.textContent = state.editMode ? t("bpEditDone") : t("bpEditMode");
+    stageHint.textContent = state.editMode ? t("bpEditHint") : t("bpTapHint");
+    if (!state.editMode) closeEdit();
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (pop.hidden || pop.contains(e.target) || e.target.closest("[data-sound]")) return;
+    closeEdit();
+  });
   function markFx() { soundEls.forEach((b, i) => b.classList.toggle("has-fx", !!state.fx[i])); }
 
   // ---- Playing ----
@@ -399,13 +529,14 @@
     clearTimeout(flashTimers.get(node));
     flashTimers.set(node, setTimeout(() => node.classList.remove("hit"), ms));
   }
-  function hit(i) {
+  function hit(i, byPointer) {
     const c = audio();
     flash(soundEls[i]);
-    if (state.fxSound !== i) { state.fxSound = i; drawFx(); }
+    const editing = state.editMode && byPointer;
+    if (editing) openEdit(i); // edit mode: tapping picks the sound (and previews it), it doesn't record
     if (isCustom(i) && !state.custom[i - CUSTOM0]) { say(t("bpEmptySlot")); return; }
     playSound(i, c.currentTime);
-    if (state.recording && state.playing) record(i, c.currentTime);
+    if (!editing && state.recording && state.playing) record(i, c.currentTime);
   }
 
   // ---- Loop transport ----
@@ -727,10 +858,12 @@
   // ---- Keyboard ----
   const held = new Set();
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") document.body.classList.remove("presenting");
+    if (e.key === "Escape") { document.body.classList.remove("presenting"); closeEdit(); }
     if (dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
     const tg = e.target;
     if (tg.tagName === "SELECT" || (tg.tagName === "INPUT" && tg.type !== "checkbox" && tg.type !== "range")) return;
+    const lf = LIVE_CODES.indexOf(e.code);
+    if (lf >= 0) { e.preventDefault(); liveStart(lf); return; }
     const i = CODES.indexOf(e.code);
     if (i >= 0) {
       e.preventDefault();
@@ -740,15 +873,19 @@
     }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   });
-  document.addEventListener("keyup", (e) => held.delete(e.code));
-  window.addEventListener("blur", () => held.clear());
+  document.addEventListener("keyup", (e) => {
+    held.delete(e.code);
+    const lf = LIVE_CODES.indexOf(e.code);
+    if (lf >= 0) liveStop(lf);
+  });
+  window.addEventListener("blur", () => { held.clear(); LIVE.forEach((_, k) => liveStop(k)); });
   window.addEventListener("hashchange", () => {
     const h = new URLSearchParams(location.hash.slice(1));
     if ((h.get("k") || "") !== encodeChannels()) {
       state.channels = decodeChannels(h); state.sel = 0; state.history = [];
       drawChannels(); drawLanes();
     }
-    if ((h.get("f") || "") !== encodeFx()) { state.fx = decodeFx(h.get("f") || ""); drawFx(); }
+    if ((h.get("e") || "") !== encodeFx()) { state.fx = decodeFx(h.get("e") || "", FX.map((f) => f.id)); drawFx(); }
   });
 
   drawTransport();

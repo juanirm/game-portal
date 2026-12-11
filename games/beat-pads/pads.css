@@ -1,7 +1,7 @@
 /* Beat Pads: a 4×4 grid of sound pads plus a loop strip. Builds on shared/board.css. */
 .deck {
   display: flex; flex-direction: column; gap: 10px;
-  width: min(100%, 640px, calc((100vh - 150px) / 1.6)); min-width: min(100%, 300px);
+  min-width: min(100%, 300px);
   container-type: inline-size;
 }
 .pad-grid {
@@ -94,7 +94,7 @@
 .piano-key.editing { box-shadow: inset 0 -6px 0 #d9d4c8, inset 0 0 0 3px #fab005; }
 .piano-key.black.editing { box-shadow: inset 0 -5px 0 #000, inset 0 0 0 2px #fab005; }
 
-.lanes { display: flex; flex-direction: column; gap: 3px; width: min(100%, 640px); }
+.lanes { display: flex; flex-direction: column; gap: 3px; }
 .lane {
   display: grid; grid-template-columns: 26px 1fr; gap: 6px; align-items: center;
   padding: 2px 4px 2px 2px; border-radius: 6px; cursor: pointer; transition: background .2s;
@@ -123,7 +123,7 @@
 .field output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .field .range { display: flex; align-items: center; gap: .4rem; flex: 1; justify-content: flex-end; }
 
-body.presenting .deck { width: min(92vw, calc((100vh - 40px) / 1.6)); }
+body.presenting .stage { --deck-w: min(92vw, calc((100vh - 200px) / 1.6)); }
 
 /* Loop channels */
 .panel h3.sub { font-size: .9rem; margin: .9rem 0 .4rem; }
@@ -150,3 +150,79 @@ body.presenting .deck { width: min(92vw, calc((100vh - 40px) / 1.6)); }
 .ch-mute[aria-pressed="true"] { background: color-mix(in srgb, var(--miss) 18%, transparent); }
 /* Touch-only devices have no keys to show. */
 @media (hover: none) and (pointer: coarse) { .pad .key, .piano-key .key { visibility: hidden; } }
+
+/* Live effects bar: hold-to-use buttons under the pads */
+.live-bar {
+  display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: 8px; align-items: stretch;
+  width: var(--deck-w); max-width: 100%;
+}
+.live-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 52px; padding: 6px 4px; border-radius: 12px; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 700;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); line-height: 1.15; text-align: center;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  transition: background .2s, color .2s, transform .08s;
+}
+.live-btn .key { font-size: .7rem; font-weight: 600; color: var(--muted); }
+.live-btn.on { background: #ff922b; border-color: #ff922b; color: #1b1d22; transform: scale(.97); transition: none; }
+.live-btn.on .key { color: #1b1d22; }
+.rates { display: flex; flex-direction: column; gap: 3px; justify-content: center; }
+.rate {
+  font: inherit; font-size: .72rem; padding: 2px 7px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+}
+.rate[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+/* Edit mode and the per-sound popup */
+body.edit-mode .pad, body.edit-mode .piano-key { cursor: cell; }
+body.edit-mode .deck { outline: 3px dashed #ffd43b; outline-offset: 4px; border-radius: 20px; }
+.btn[aria-pressed="true"] { background: #ffd43b; border-color: #ffd43b; color: #1b1d22; font-weight: 700; }
+.fx-pop {
+  position: fixed; z-index: 20; width: min(320px, calc(100vw - 16px));
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); padding: .7rem .9rem .8rem;
+}
+.fx-pop[hidden] { display: none; }
+.pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .3rem; }
+.pop-head h2 { font-size: 1rem; margin: 0; }
+.pad, .piano-key { -webkit-touch-callout: none; }
+
+/* The deck's width drives everything under it. */
+.stage { --deck-w: min(100%, 640px, calc((100vh - 280px) / 1.6)); }
+.stage > .deck { width: var(--deck-w); }
+.lanes { width: var(--deck-w); max-width: 100%; }
+
+/* Wide screens in landscape (tablets, laptops): pads with your sounds beside them, piano below,
+   so the whole instrument fits on one screen. */
+@media (orientation: landscape) and (min-width: 900px) {
+  .stage { --deck-w: min(100%, 860px, calc((100vh - 280px) / 0.9)); }
+  body.presenting .stage { --deck-w: min(92vw, calc((100vh - 200px) / 0.9)); }
+  .deck { display: grid; grid-template-columns: 2fr 1fr; grid-template-areas: "pads mine" "piano piano"; gap: 10px; }
+  .pad-grid { grid-area: pads; padding: 2.6cqw; gap: 2cqw; }
+  .custom-row { grid-area: mine; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; aspect-ratio: auto; padding: 2.6cqw; gap: 2cqw; }
+  .piano { grid-area: piano; aspect-ratio: 6.2; }
+  .pad .key { font-size: 3.4cqw; }
+  .pad .name { font-size: 2.2cqw; }
+  .slot-btn { width: 4.4cqw; height: 4.4cqw; font-size: 2.2cqw; }
+  .slot-btn.del { font-size: 1.8cqw; }
+  .piano-key .note { font-size: 2.2cqw; }
+  .piano-key .key { font-size: 1.7cqw; }
+  .piano-key.black { height: 56%; width: 6.2%; }
+  .pad.has-fx::after { width: 1.5cqw; height: 1.5cqw; }
+}
+/* Tablets: the side panels go below in two columns in portrait, and get narrower in landscape. */
+@media (max-width: 860px) and (min-width: 600px) {
+  .side { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+}
+@media (orientation: landscape) and (min-width: 900px) and (max-width: 1300px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 290px; gap: .75rem; padding: .75rem; }
+  .side { max-height: calc(100vh - 80px); overflow-y: auto; position: sticky; top: .75rem; }
+  .stage { gap: .7rem; }
+}
+@media (max-width: 600px) {
+  .stage { --deck-w: 100%; }
+  .live-bar { grid-template-columns: repeat(5, 1fr); }
+  .rates { grid-column: 1 / -1; flex-direction: row; justify-content: center; }
+  .live-btn { font-size: .72rem; min-height: 46px; }
+}
+@media (hover: none) and (pointer: coarse) { .live-btn .key { display: none; } }
