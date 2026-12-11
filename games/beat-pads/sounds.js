@@ -173,11 +173,29 @@
     } },
   ];
 
+  // A simple piano: a C major scale, C4 to C5. Struck partials with a fast decay.
+  const NOTES = [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25];
+  function piano(ctx, out, t, freq) {
+    const lp = filter(ctx, "lowpass", 5000, 0.5), g = ctx.createGain();
+    lp.frequency.setValueAtTime(5000, t);
+    lp.frequency.exponentialRampToValueAtTime(1200, t + 0.6);
+    g.gain.value = 0.32;
+    chain(lp, g, out);
+    [[1, 1, 1.6], [2, 0.45, 1.0], [3, 0.2, 0.6], [4, 0.1, 0.4]].forEach(([h, amp, dur]) => {
+      const o = osc(ctx, h === 1 ? "triangle" : "sine", freq * h), e = env(ctx, t, amp, dur, 0.004);
+      o.detune.value = h * 1.5; // a touch of inharmonicity, like a real string
+      chain(o, e, lp); run(o, t, dur);
+    });
+    const n = noise(ctx), ng = env(ctx, t, 0.06, 0.03); // hammer
+    chain(n, filter(ctx, "bandpass", freq * 4, 1), ng, lp); run(n, t, 0.04);
+  }
+  const pianoKeys = NOTES.map((f, i) => ({ id: "piano" + i, group: "piano", play: (ctx, out, t) => piano(ctx, out, t, f) }));
+
   // Metronome click.
   function click(ctx, out, t, accent) {
     const o = osc(ctx, "square", accent ? 1600 : 1000), g = env(ctx, t, accent ? 0.25 : 0.15, 0.03);
     chain(o, g, out); run(o, t, 0.04);
   }
 
-  window.BeatSounds = { voices, click };
+  window.BeatSounds = { voices, pianoKeys, click };
 })();
