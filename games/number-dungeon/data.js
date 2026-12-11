@@ -43,15 +43,26 @@
     golem:   { art: "🗿", hp: [52, 56], order: "cycle", moves: [{ block: 12 }, { atk: 14 }, { atk: 5, hits: 2, str: 2 }] },
     dragon:  { art: "🐉", hp: [46, 50], order: "cycle", moves: [{ str: 2, block: 6 }, { atk: 4, hits: 3 }, { atk: 11, weak: 2 }] },
     robot:   { art: "🤖", hp: [50, 54], order: "cycle", moves: [{ atk: 6, vuln: 2 }, { atk: 13 }, { block: 10, str: 2 }] },
+    penguin: { art: "🐧", hp: [15, 18], moves: [{ atk: 4, hits: 2 }, { atk: 3, block: 5 }] },
+    snowman: { art: "⛄", hp: [26, 30], moves: [{ atk: 5, weak: 1 }, { block: 8 }, { atk: 9 }] },
+    polarbear: { art: "🐻‍❄️", hp: [33, 37], moves: [{ atk: 10 }, { block: 6, str: 2 }, { atk: 4, hits: 2 }] },
+    scorpion: { art: "🦂", hp: [28, 32], moves: [{ atk: 5, poison: 3 }, { atk: 10 }, { block: 8 }] },
+    imp:     { art: "😈", hp: [15, 18], moves: [{ atk: 3, hits: 3 }, { atk: 4, vuln: 2 }] },
     muncher: { art: "👾", hp: [120, 120], boss: true, order: "cycle",
                moves: [{ atk: 11 }, { atk: 5, hits: 3 }, { block: 16, str: 2 }, { weak: 2, vuln: 2, atk: 6 }, { atk: 18 }] },
   };
-  const ENCOUNTERS = {
-    easy: [["bat", "bat"], ["toad"], ["shroom", "bat"], ["spider"], ["shroom", "shroom"]],
-    hard: [["wolf"], ["ghost", "shroom"], ["snake", "bat"], ["toad", "spider"], ["crab", "bat"], ["ghost", "bat"], ["bat", "bat", "bat"], ["snake"]],
-    elite: [["golem"], ["dragon"], ["robot"]],
-    boss: [["muncher"]],
-  };
+  // Each part of the dungeon is its own place with its own monsters. Rows are map rows (0 = top).
+  const BIOMES = [
+    { id: "forest", art: "🌲", rows: [0, 2],
+      fights: [["bat", "bat"], ["toad"], ["shroom", "bat"], ["spider"], ["shroom", "shroom"], ["spider", "bat"]], elites: [] },
+    { id: "ice", art: "❄️", rows: [3, 5],
+      fights: [["penguin", "penguin"], ["snowman"], ["polarbear"], ["ghost", "bat"], ["wolf"], ["penguin", "snowman"], ["ghost"]],
+      elites: [["golem"], ["robot"]] },
+    { id: "lava", art: "🌋", rows: [6, 8],
+      fights: [["snake"], ["scorpion", "imp"], ["crab", "imp"], ["imp", "imp", "imp"], ["scorpion"], ["snake", "imp"], ["crab"]],
+      elites: [["dragon"], ["golem"]] },
+    { id: "castle", art: "🏰", rows: [9, 9], fights: [["muncher"]], elites: [] },
+  ];
 
   // Charms: permanent bonuses for the whole adventure.
   const CHARMS = {
@@ -69,5 +80,5 @@
 
   const HEROES = ["🧙", "🦸", "🧝", "🥷", "🤖", "🦊", "🐱", "🦄"];
 
-  window.NDData = { CARDS, STARTER, PRICE, MONSTERS, ENCOUNTERS, CHARMS, HEROES };
+  window.NDData = { CARDS, STARTER, PRICE, MONSTERS, BIOMES, CHARMS, HEROES };
 })();

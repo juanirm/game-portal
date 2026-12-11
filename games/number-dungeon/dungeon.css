@@ -43,6 +43,12 @@
   background: radial-gradient(ellipse at top, color-mix(in srgb, var(--accent) 10%, var(--panel)), var(--panel));
   border: 1px solid var(--line); border-radius: 18px;
 }
+.map .zone { position: absolute; left: 0; right: 0; }
+.map .zone span { position: absolute; left: .5rem; top: .3rem; font-size: .75rem; font-weight: 800; color: var(--muted); }
+.map .zone.biome-forest { background: rgba(64,192,87,.18); border-radius: 18px 18px 0 0; }
+.map .zone.biome-ice { background: rgba(77,171,247,.18); }
+.map .zone.biome-lava { background: rgba(250,82,82,.18); }
+.map .zone.biome-castle { background: rgba(132,94,247,.2); border-radius: 0 0 18px 18px; }
 .map-lines, .map-lines svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-lines line { stroke: var(--line); stroke-width: 3; stroke-dasharray: 6 6; vector-effect: non-scaling-stroke; }
 .map-lines line.walked { stroke: var(--accent); stroke-dasharray: none; }
@@ -60,7 +66,35 @@
 .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; justify-content: center; color: var(--muted); font-size: .9rem; }
 
 /* Combat */
-.arena { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; min-height: 230px; padding-top: .5rem; }
+.arena {
+  position: relative; overflow: hidden; display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem;
+  flex-wrap: wrap; min-height: 260px; padding: 2rem 1rem .6rem; border-radius: 20px; isolation: isolate;
+  --sky: #dbeafe; --ground: #86efac; --fg: #1f2430;
+  background: linear-gradient(var(--sky) 0 62%, var(--ground) 62% 100%); color: var(--fg);
+}
+.arena .fighter { color: var(--fg); }
+.arena.biome-forest { background: linear-gradient(#a7d8b0, #dff0d0 62%, #6aa84f 62%, #4f8a3a); }
+.arena.biome-ice { background: linear-gradient(#a5d8ff, #e7f5ff 62%, #f8fbff 62%, #cfe3f3); }
+.arena.biome-lava { --fg: #fff; background: linear-gradient(#3b0d0d, #8a2c12 62%, #2b1b17 62%, #1a0f0c); }
+.arena.biome-castle { --fg: #fff; background: linear-gradient(#2b1d4f, #4b2f7a 62%, #3a3340 62%, #231f29); }
+.arena.biome-lava .fighter .fname, .arena.biome-castle .fighter .fname { text-shadow: 0 1px 3px #000; }
+.arena .enemy.target { background: rgba(255,255,255,.18); }
+.scenery { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.scenery .deco { position: absolute; font-size: 3rem; opacity: .45; filter: saturate(.8); }
+.scenery .d0 { left: 20%; bottom: 36%; font-size: 4.5rem; }
+.scenery .d1 { left: 30%; bottom: 34%; font-size: 3.2rem; }
+.scenery .d2 { left: 44%; bottom: 8%; font-size: 2rem; }
+.scenery .d3 { left: 58%; top: 12%; font-size: 2rem; }
+.scenery .d4 { right: 34%; bottom: 36%; font-size: 5rem; }
+.scenery .d5 { left: 18%; top: 10%; font-size: 1.8rem; }
+.biome-lava .scenery .d1, .biome-lava .scenery .d3 { animation: flicker 1.6s ease-in-out infinite; }
+.biome-ice .scenery .d2, .biome-ice .scenery .d5 { animation: drift 5s ease-in-out infinite; }
+@keyframes flicker { 50% { opacity: .2; transform: scale(1.1); } }
+@keyframes drift { 50% { transform: translateY(12px) rotate(20deg); } }
+.biome-name {
+  position: absolute; top: .5rem; left: 50%; transform: translateX(-50%); font-weight: 800; font-size: .85rem;
+  padding: .1rem .7rem; border-radius: 999px; background: rgba(0,0,0,.35); color: #fff; white-space: nowrap;
+}
 .enemies { display: flex; gap: .75rem; flex-wrap: wrap; justify-content: flex-end; flex: 1; }
 .fighter {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: .25rem;
@@ -163,10 +197,15 @@ dialog .nd-cards { padding: 1rem; }
 .problem { font-size: clamp(2.2rem, 10vw, 3.4rem); font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .ask-msg { text-align: center; margin: 0; font-weight: 700; min-height: 1.3em; }
 .ask.good .ask-msg { color: var(--hit); } .ask.bad .ask-msg { color: var(--miss); }
-.quick-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.quick-bar span { display: block; height: 100%; width: 100%; background: var(--gold); transition-property: width; transition-timing-function: linear; }
-.quick-bar.run span { width: 0; }
-.quick-bar.stop span { transition: none; }
+.quick-bar { position: relative; height: 24px; border-radius: 12px; background: var(--line); overflow: hidden; }
+.quick-bar .fill { position: absolute; inset: 0 auto 0 0; width: 100%; background: linear-gradient(90deg, var(--miss), var(--gold) 40%, var(--hit)); }
+.quick-bar .crit-zone {
+  position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; justify-content: flex-end; padding-right: .4rem;
+  font-size: .8rem; border-left: 3px solid #fff;
+  background: repeating-linear-gradient(-45deg, rgba(255,255,255,.35) 0 6px, transparent 6px 12px);
+}
+.quick-bar.crit .fill { background: linear-gradient(90deg, var(--gold), #ff922b); box-shadow: 0 0 12px #ff922b; }
+.quick-bar .power { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: .85rem; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .choice, .key {
   font-size: 1.8rem; font-weight: 800; padding: .7rem 0; border-radius: 14px; cursor: pointer;
@@ -196,7 +235,8 @@ dialog .nd-cards { padding: 1rem; }
   .nd { padding: .5rem .5rem 1.5rem; gap: .5rem; }
   .hud { gap: .35rem; font-size: .9rem; }
   .hero-mini { display: none; }
-  .arena { min-height: 0; flex-wrap: nowrap; gap: .25rem; align-items: flex-end; }
+  .arena { min-height: 0; flex-wrap: nowrap; gap: .25rem; align-items: flex-end; padding: 1.8rem .4rem .4rem; }
+  .scenery .deco { font-size: 2rem !important; }
   .enemies { gap: .25rem; flex-wrap: nowrap; }
   .fighter { min-width: 0; padding: .25rem; }
   .fighter .avatar, .hero .avatar { font-size: 2.6rem; }
@@ -213,6 +253,6 @@ dialog .nd-cards { padding: 1rem; }
   .ndcard .desc { font-size: .72rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .node.open { animation: none; }
+  .node.open, .scenery .deco { animation: none !important; }
   .shake, .lunge .avatar, .float { animation-duration: .01s; }
 }

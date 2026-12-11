@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const t = I18N.t;
-  const { CARDS, STARTER, PRICE, MONSTERS, ENCOUNTERS, CHARMS, HEROES } = NDData;
+  const { CARDS, STARTER, PRICE, MONSTERS, BIOMES, CHARMS, HEROES } = NDData;
   const { make, choices, shuffle, R, pickOne } = NDMath;
   const SAVE = "nd-run", PREFS = "nd-prefs";
   const ROWS = 9, COLS = 4;                // map rows before the boss
@@ -123,6 +123,7 @@
   }
   const has = (charm) => run.charms.includes(charm);
   const floorNo = () => (run.pos ? run.pos.r + 1 : 0);
+  const biomeOf = (r) => BIOMES.find((b) => r >= b.rows[0] && r <= b.rows[1]) || BIOMES[0];
 
   function go(s, r = null) {
     screen = s; room = r;
@@ -175,15 +176,23 @@
     const cur = run.map.find((n) => n.r === run.pos.r && n.c === run.pos.c);
     return run.map.filter((n) => n.r === run.pos.r + 1 && cur.next.includes(n.c));
   }
+  // Background decorations for each battlefield.
+  const SCENERY = {
+    forest: ["🌲", "🌳", "🍄", "🌿", "🌲", "🦋"],
+    ice: ["🏔️", "🧊", "❄️", "🧊", "❄️", "🏔️"],
+    lava: ["🌋", "🔥", "🪨", "🔥", "🌋", "🪨"],
+    castle: ["🏰", "🕯️", "👑", "🕯️", "🚩", "🕯️"],
+  };
   const ROOM_ART = { fight: "👹", elite: "💀", rest: "🔥", shop: "🛒", event: "❓", treasure: "🎁", boss: "👾" };
 
   function enterRoom(n) {
     run.pos = { r: n.r, c: n.c };
     run.path.push(n.r + "," + n.c);
     sfx.card();
-    if (n.type === "fight") startCombat(pickOne(n.r < 3 ? ENCOUNTERS.easy : ENCOUNTERS.hard), "fight");
-    else if (n.type === "elite") startCombat(pickOne(ENCOUNTERS.elite), "elite");
-    else if (n.type === "boss") startCombat(ENCOUNTERS.boss[0], "boss");
+    const biome = biomeOf(n.r);
+    if (n.type === "fight") startCombat(pickOne(biome.fights), "fight");
+    else if (n.type === "elite") startCombat(pickOne(biome.elites.length ? biome.elites : BIOMES[1].elites), "elite");
+    else if (n.type === "boss") startCombat(biome.fights[0], "boss");
     else if (n.type === "rest") go("rest", { done: false });
     else if (n.type === "shop") go("shop", makeShop());
     else if (n.type === "treasure") go("treasure", { charm: randomCharm() });
@@ -197,8 +206,10 @@
     return fx;
   }
   function cardName(c) { return t("ndCards")[c.id] + (c.up ? "+" : ""); }
-  function cardText(c) {
+  // In a fight, attack numbers include the hero's strength and weakness.
+  function cardText(c, hero = null) {
     const fx = fxOf(c), F = t("ndFx"), parts = [];
+    if (hero && fx.dmg) fx.dmg = Math.max(0, Math.floor((fx.dmg + hero.str) * (hero.weak ? 0.75 : 1)));
     if (fx.answer) parts.push(F.answer(fx.answer));
     if (fx.dmg) parts.push(F.dmg(fx.dmg, fx.hits || 1, fx.all));
     if (fx.block) parts.push(F.block(fx.block));
@@ -209,14 +220,14 @@
     if (fx.exhaust) parts.push(F.exhaust);
     return parts.join(" ");
   }
-  function cardEl(c, attrs = {}) {
+  function cardEl(c, attrs = {}, hero = null) {
     const d = CARDS[c.id];
     return el("button", Object.assign({ class: `ndcard ${d.type}${c.up ? " up" : ""}`, type: "button" }, attrs),
       el("span", { class: "cost", title: t("ndEnergy") }, String(d.cost)),
       el("span", { class: "art", "aria-hidden": "true" }, d.art),
       el("span", { class: "name" }, cardName(c)),
       el("span", { class: "type" }, t("ndTypes")[d.type]),
-      el("span", { class: "desc" }, cardText(c)));
+      el("span", { class: "desc" }, cardText(c, hero)));
   }
   function randomCards(n, rareBoost = 0) {
     const pool = Object.keys(CARDS).filter((id) => CARDS[id].rarity !== "start");
@@ -264,13 +275,32 @@
       if (!s.missed.includes(p.full)) { s.missed.push(p.full); if (s.missed.length > 12) s.missed.shift(); }
     }
   }
-  // Shows a problem over the page; resolves with { ok, quick } or null if the player backed out.
+  // Speed bonus: answering inside the first CRIT part of the bar is a critical hit; after that the
+  // power slides from 100% down to SLOW_MIN when the bar runs out.
+  const CRIT = 0.2, SLOW_MIN = 0.6;
+  function powerAt(frac) {
+    if (!prefs.quick) return 1;
+    if (frac <= CRIT) return has("ruler") ? 2 : 1.5;
+    return Math.max(SLOW_MIN, 1 - (1 - SLOW_MIN) * Math.min(1, (frac - CRIT) / (1 - CRIT)));
+  }
+  // Shows a problem over the page; resolves with { ok, crit, power } or null if the player backed out.
   function ask(p, { title = "", art = "", cancel = false } = {}) {
     return new Promise((resolve) => {
       const started = performance.now();
       let typed = "", answered = false;
       const display = el("div", { class: "typed", "aria-live": "polite" }, "?");
-      const bar = el("div", { class: "quick-bar" }, el("span", {}));
+      const fill = el("span", { class: "fill" }), powerLabel = el("span", { class: "power" }, "");
+      const bar = el("div", { class: "quick-bar", "aria-hidden": "true" }, fill,
+        el("span", { class: "crit-zone", style: `width:${CRIT * 100}%` }, "⚡"), powerLabel);
+      let raf = 0;
+      const frac = () => (performance.now() - started) / 1000 / p.seconds;
+      function tick() {
+        const f = Math.min(1, frac()), pw = powerAt(f);
+        fill.style.width = (1 - f) * 100 + "%";
+        bar.classList.toggle("crit", f <= CRIT);
+        powerLabel.textContent = (f <= CRIT ? "⚡ " : "") + Math.round(pw * 100) + "%";
+        if (!answered && f < 1) raf = requestAnimationFrame(tick);
+      }
       const msg = el("p", { class: "ask-msg", "aria-live": "assertive" }, t("ndSolve"));
       let answerBox;
       if (prefs.mode === "choices") {
@@ -291,9 +321,7 @@
         answerBox, msg);
       const overlay = el("div", { class: "overlay" }, panel);
       document.body.append(overlay);
-      if (prefs.quick) requestAnimationFrame(() => requestAnimationFrame(() => {
-        bar.firstChild.style.transitionDuration = p.seconds + "s"; bar.classList.add("run");
-      }));
+      if (prefs.quick) tick();
       const first = panel.querySelector(".choice, .key");
       if (first) first.focus({ preventScroll: true });
 
@@ -311,9 +339,9 @@
         if (answered) return;
         answered = true;
         panel.querySelector(".ask-head .btn")?.remove();
-        const ok = n === p.answer, quick = ok && prefs.quick && (performance.now() - started) / 1000 <= p.seconds;
-        record(p, ok, quick);
-        bar.classList.add("stop");
+        cancelAnimationFrame(raf);
+        const f = frac(), ok = n === p.answer, crit = ok && prefs.quick && f <= CRIT, power = ok ? powerAt(f) : 0.5;
+        record(p, ok, crit);
         panel.querySelectorAll(".choice").forEach((b) => {
           if (Number(b.textContent.replace("−", "-")) === p.answer) b.classList.add("right");
         });
@@ -321,13 +349,13 @@
         display.classList.add(ok ? "right" : "wrong");
         panel.classList.add(ok ? "good" : "bad");
         if (ok) {
-          (quick ? sfx.quick : sfx.right)();
-          msg.textContent = pickOne(t("ndRight")) + (quick ? " " + t("ndQuickHit") : "");
-          setTimeout(() => close({ ok, quick }), quick ? 900 : 700);
+          (crit ? sfx.quick : sfx.right)();
+          msg.textContent = pickOne(t("ndRight")) + (crit ? " " + t("ndQuickHit", Math.round(power * 100)) : power < 1 ? " " + t("ndPower", Math.round(power * 100)) : "");
+          setTimeout(() => close({ ok, crit, power }), crit ? 900 : 800);
         } else {
           sfx.wrong();
           msg.textContent = t("ndWrong", p.full);
-          panel.append(el("div", { class: "buttons" }, el("button", { class: "btn primary big", type: "button", onclick: () => close({ ok, quick }) }, t("ndOk"))));
+          panel.append(el("div", { class: "buttons" }, el("button", { class: "btn primary big", type: "button", onclick: () => close({ ok, crit, power }) }, t("ndOk"))));
           panel.querySelector(".btn.primary").focus();
         }
       }
@@ -347,6 +375,7 @@
       }
       document.addEventListener("keydown", onKey, true);
       function close(v) {
+        answered = true; cancelAnimationFrame(raf);
         document.removeEventListener("keydown", onKey, true);
         overlay.remove();
         resolve(v);
@@ -363,7 +392,7 @@
     });
     const cards = run.deck.map((c, i) => ({ id: c.id, up: c.up, k: i }));
     combat = {
-      kind, enemies, target: 0, turn: 1, energy: 3 + (has("battery") ? 1 : 0), maxEnergy: 3,
+      kind, enemies, biome: biomeOf(run.pos ? run.pos.r : 0).id, target: 0, turn: 1, energy: 3 + (has("battery") ? 1 : 0), maxEnergy: 3,
       hero: { block: has("book") ? 8 : 0, str: has("pencil") ? 1 : 0, weak: 0, vuln: 0, poison: 0, thorns: 0, plating: 0 },
       draw: shuffle(cards), hand: [], discard: [], gone: [], busy: false, owlUsed: false, msg: t("ndTapCard"),
     };
@@ -450,16 +479,15 @@
     const fx = fxOf(c);
     if (d.type === "power" || fx.exhaust) combat.gone.push(c); else combat.discard.push(c);
 
-    let mult = 1;
-    if (res.ok && res.quick) mult = has("ruler") ? 2 : 1.5;
-    if (!res.ok) {
-      if (has("owl") && !combat.owlUsed) { combat.owlUsed = true; combat.msg = t("ndOwlSave"); }
-      else mult = 0.5;
-    }
-    if (res.ok) combat.msg = res.quick ? t("ndQuickHit") : t("ndStreak", run.stats.streak);
-    else if (mult < 1) combat.msg = t("ndWrong", p.full);
+    // Right: power from the speed bar (100% when the bonus is off). Wrong: half power.
+    let mult = res.power, missed = !res.ok;
+    if (missed && has("owl") && !combat.owlUsed) { combat.owlUsed = true; mult = 1; missed = false; combat.msg = t("ndOwlSave"); }
+    else if (missed) combat.msg = t("ndWrong", p.full);
+    else if (res.crit) combat.msg = t("ndQuickHit", Math.round(mult * 100));
+    else if (mult < 1) combat.msg = t("ndPower", Math.round(mult * 100)) + " " + t("ndStreak", run.stats.streak);
+    else combat.msg = t("ndStreak", run.stats.streak);
     const scale = (n) => (mult === 1 ? n : mult < 1 ? Math.floor(n * mult) : Math.ceil(n * mult));
-    const half = (n) => (mult < 1 ? Math.floor(n / 2) : n);
+    const half = (n) => (missed ? Math.floor(n / 2) : n);
     const target = combat.enemies[combat.target];
     const targets = fx.all ? alive() : [target];
 
@@ -570,7 +598,8 @@
       el("span", { class: "hero-mini" }, run.hero),
       el("span", { class: "pill hp", title: t("ndHp") }, `❤️ ${run.hp}/${run.maxHp}`),
       el("span", { class: "pill", title: t("ndGold") }, `💰 ${run.gold}`),
-      run.pos ? el("span", { class: "pill" }, run.pos.r >= ROWS ? t("ndRoom").boss : t("ndFloor", floorNo())) : null,
+      run.pos ? el("span", { class: "pill" }, biomeOf(run.pos.r).art + " " + t("ndBiomes")[biomeOf(run.pos.r).id] +
+        (run.pos.r >= ROWS ? "" : " · " + t("ndFloor", floorNo()))) : null,
       el("span", { class: "charms", title: t("ndCharms") }, run.charms.map((c) => {
         const [name, text] = t("ndCharmText")[c];
         return el("span", { class: "charm", title: `${name}: ${text}`, tabindex: 0 }, CHARMS[c].art);
@@ -666,7 +695,9 @@
     });
     const legend = el("div", { class: "legend" }, Object.keys(ROOM_ART).map((k) => el("span", {}, ROOM_ART[k] + " " + t("ndRoom")[k])));
     main.append(hud(), el("p", { class: "lead" }, t("ndChoosePath")),
-      el("div", { class: "map" }, svg, nodes), legend,
+      el("div", { class: "map" }, BIOMES.map((b) => el("div", { class: "zone biome-" + b.id,
+        style: `top:${(b.rows[0] / (ROWS + 1)) * 100}%;height:${((b.rows[1] - b.rows[0] + 1) / (ROWS + 1)) * 100}%` },
+        el("span", {}, b.art + " " + t("ndBiomes")[b.id]))), svg, nodes), legend,
       el("div", { class: "buttons" },
         el("button", { class: "btn small ghost", onclick: () => { if (confirm(t("ndGiveUpSure"))) { store(SAVE, null); run = null; go("title"); } } }, t("ndGiveUp"))));
     const here = main.querySelector(".node.open");
@@ -696,9 +727,12 @@
     const hand = el("div", { class: "hand" }, c.hand.map((card, i) => cardEl(card, {
       disabled: c.busy, class: `ndcard ${CARDS[card.id].type}${card.up ? " up" : ""}${CARDS[card.id].cost > c.energy ? " pricey" : ""}`,
       onclick: () => playCard(i),
-    })));
+    }, c.hero)));
     main.append(hud(),
-      el("div", { class: "arena" }, hero, el("div", { class: "enemies" }, enemies)),
+      el("div", { class: "arena biome-" + c.biome },
+        el("div", { class: "scenery", "aria-hidden": "true" }, SCENERY[c.biome].map((s, i) => el("span", { class: "deco d" + i }, s))),
+        el("span", { class: "biome-name" }, t("ndBiomes")[c.biome]),
+        hero, el("div", { class: "enemies" }, enemies)),
       el("p", { class: "combat-msg", "aria-live": "polite" }, c.msg),
       el("div", { class: "controls" },
         el("span", { class: "energy", title: t("ndEnergy") }, `⚡ ${c.energy}/${c.maxEnergy}`),
