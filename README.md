@@ -10,7 +10,7 @@ A small collection of simple web games, mostly **shared boards for playing at th
 | --- | --- | --- |
 | 🔤 [Letter Grid](games/letter-grid/) | party, words, speed, pen & paper | Find words by chaining neighbouring letter dice. English, Spanish, German and French dice. |
 | 🔢 [Number Grid](games/number-grid/) | party, math, speed, pen & paper | Chain neighbouring 0–9 dice into true equations with + − × ÷. |
-| 🎛️ [Beat Pads](games/beat-pads/) | party, music, no timer | DJ soundboard: 16 synthesized pads, a piano scale and 4 pads for sounds you record (up to 5 s, kept in the browser). Loop recorder with up to 8 channels (mute, 1/2/4 bars each), filter and echo. No sample files: every sound is made with the Web Audio API. |
+| 🎛️ [Beat Pads](games/beat-pads/) | party, music, no timer | DJ soundboard: 16 synthesized pads, a chromatic piano octave and 4 pads for sounds you record (up to 5 s, kept in the browser), each with its own effects (pitch, level, pan, drive, reverb, echo, reverse). Loop recorder with up to 8 channels (mute, 1/2/4 bars each, one lane each), master filter and echo. No sample files: every sound is made with the Web Audio API. |
 
 Each game has a **How to play** button, both on the portal and inside the game.
 
