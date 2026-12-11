@@ -58,9 +58,9 @@
 
 /* Piano: one octave of white keys */
 .piano {
-  display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; padding: 10px;
-  background: #22252d; border-radius: 18px; aspect-ratio: 3.6;
+  position: relative; padding: 10px; background: #22252d; border-radius: 18px; aspect-ratio: 3.6;
 }
+.piano .whites { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; height: 100%; }
 .piano-key {
   border: none; border-radius: 0 0 10px 10px; background: #fbfaf7; color: #1f2430; cursor: pointer;
   display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4%;
@@ -72,17 +72,51 @@
 .piano-key .key { font-size: 2.6cqw; color: #667085; }
 .piano-key.hit { background: #d0ebff; transform: translateY(2px); box-shadow: inset 0 -2px 0 #a5d8ff; transition: none; }
 .piano-key:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-
-.strip {
-  display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px;
-  width: min(100%, 640px); height: 18px;
+/* Black keys: absolutely placed over the gaps, inside the 10px padding. */
+.piano-key.black {
+  position: absolute; top: 10px; height: 58%; width: 6.5%;
+  background: #1b1d22; color: #cfd4dc; border-radius: 0 0 7px 7px;
+  box-shadow: inset 0 -5px 0 #000, 0 2px 4px rgba(0,0,0,.5); z-index: 1;
 }
-.strip:has(span:nth-child(33)) { gap: 1px; }
-.strip span { background: var(--line); border-radius: 2px; }
-.strip span:nth-child(4n+1) { background: color-mix(in srgb, var(--line) 60%, var(--muted)); }
-.strip span.has { background: var(--accent); }
-.strip span.now { outline: 2px solid var(--ink); outline-offset: -1px; }
-.strip.rec span.now { outline-color: var(--miss); }
+.piano-key.black .key { color: #aeb5c0; }
+.piano-key.black.hit { background: #4dabf7; box-shadow: inset 0 -2px 0 #1c7ed6; transform: translateY(2px); }
+
+/* Effects: a dot on sounds that have effects, a ring on the one being edited */
+.pad.has-fx::after, .piano-key.has-fx::after {
+  content: ""; position: absolute; width: 2.2cqw; height: 2.2cqw; min-width: 8px; min-height: 8px;
+  border-radius: 50%; background: #ffd43b; box-shadow: 0 0 6px #ffd43b;
+}
+.pad.has-fx::after { right: 7%; bottom: 8%; }
+.piano-key { position: relative; }
+.piano-key.has-fx::after { top: 8%; left: 50%; transform: translateX(-50%); }
+.slot .pad.has-fx::after { right: auto; left: 50%; bottom: 10%; }
+.pad.editing { box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 3px #ffd43b; }
+.piano-key.editing { box-shadow: inset 0 -6px 0 #d9d4c8, inset 0 0 0 3px #fab005; }
+.piano-key.black.editing { box-shadow: inset 0 -5px 0 #000, inset 0 0 0 2px #fab005; }
+
+.lanes { display: flex; flex-direction: column; gap: 3px; width: min(100%, 640px); }
+.lane {
+  display: grid; grid-template-columns: 26px 1fr; gap: 6px; align-items: center;
+  padding: 2px 4px 2px 2px; border-radius: 6px; cursor: pointer; transition: background .2s;
+}
+.lane.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lane.hit { background: color-mix(in srgb, var(--accent) 25%, transparent); transition: none; }
+.lane-mute {
+  height: 18px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink);
+  font-size: .72rem; font-weight: 700; padding: 0; cursor: pointer;
+}
+.lane.sel .lane-mute { border-color: var(--accent); }
+.lane-mute[aria-pressed="true"] { background: var(--line); color: var(--muted); text-decoration: line-through; }
+.cells { display: grid; grid-template-columns: repeat(var(--cols, 32), 1fr); gap: 1px; height: 16px; }
+.lanes:not(:has(.lane:nth-child(4))) .cells { height: 20px; }
+.cells span { background: var(--line); border-radius: 2px; }
+.cells span:nth-child(4n+1) { background: color-mix(in srgb, var(--line) 60%, var(--muted)); }
+.cells span.bar { box-shadow: -1px 0 0 var(--muted); }
+.cells span.has { background: var(--accent); }
+.cells span.echo { opacity: .45; }
+.lane.muted .cells span { opacity: .3; }
+.cells span.now { outline: 2px solid var(--ink); outline-offset: -1px; opacity: 1; }
+.lanes.rec .lane.sel .cells span.now { outline-color: var(--miss); }
 
 .btn.rec-on { background: var(--miss); border-color: var(--miss); color: #fff; font-weight: 700; }
 .field input[type="range"] { width: 55%; accent-color: var(--accent); }

@@ -35,8 +35,6 @@
   function chain(...nodes) { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes[0]; }
   function run(src, t, dur) { src.start(t); src.stop(t + dur + 0.05); }
 
-  let openHat = null; // a closed hat cuts the open hat, like on a real kit
-
   const voices = [
     // ---- Drums ----
     { id: "kick", group: "drums", play(ctx, out, t) {
@@ -66,7 +64,6 @@
       chain(n, bp, g, out); run(n, t, 0.25);
     } },
     { id: "hat", group: "drums", play(ctx, out, t) {
-      if (openHat) { openHat.gain.cancelScheduledValues(t); openHat.gain.setTargetAtTime(0.0001, t, 0.01); openHat = null; }
       const n = noise(ctx), g = env(ctx, t, 0.35, 0.05);
       chain(n, filter(ctx, "highpass", 7000), g, out); run(n, t, 0.06);
     } },
@@ -74,7 +71,6 @@
     { id: "openhat", group: "perc", play(ctx, out, t) {
       const n = noise(ctx), g = env(ctx, t, 0.3, 0.4);
       chain(n, filter(ctx, "highpass", 6500), g, out); run(n, t, 0.4);
-      openHat = g;
     } },
     { id: "tomlow", group: "perc", play(ctx, out, t) {
       const o = osc(ctx, "sine", 130), g = env(ctx, t, 0.8, 0.4);
@@ -189,7 +185,10 @@
     const n = noise(ctx), ng = env(ctx, t, 0.06, 0.03); // hammer
     chain(n, filter(ctx, "bandpass", freq * 4, 1), ng, lp); run(n, t, 0.04);
   }
-  const pianoKeys = NOTES.map((f, i) => ({ id: "piano" + i, group: "piano", play: (ctx, out, t) => piano(ctx, out, t, f) }));
+  const SHARPS = [277.18, 311.13, 369.99, 415.30, 466.16]; // C♯ D♯ F♯ G♯ A♯
+  const key = (f, i, id) => ({ id: id + i, group: "piano", play: (ctx, out, t) => piano(ctx, out, t, f) });
+  const pianoKeys = NOTES.map((f, i) => key(f, i, "piano"));
+  const pianoSharps = SHARPS.map((f, i) => key(f, i, "sharp"));
 
   // Metronome click.
   function click(ctx, out, t, accent) {
@@ -197,5 +196,5 @@
     chain(o, g, out); run(o, t, 0.04);
   }
 
-  window.BeatSounds = { voices, pianoKeys, click };
+  window.BeatSounds = { voices, pianoKeys, pianoSharps, click };
 })();

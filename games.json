@@ -54,10 +54,10 @@
       },
       "emoji": "🎛️",
       "description": {
-        "en": "A DJ soundboard: 16 pads of drums, bass and party effects (air horn, laser, scratch). Play a piano scale and record your own sounds too. Build a loop with up to 8 channels, mute them on the drop, play with filter and echo, and share your beat as a link.",
-        "es": "Una mesa de DJ: 16 pads de batería, bajo y efectos de fiesta (bocina, láser, scratch). Toca una escala de piano y graba tus propios sonidos. Arma un bucle de hasta 8 canales, silencíalos en el drop, juega con el filtro y el eco, y comparte tu ritmo con un enlace.",
-        "de": "Ein DJ-Soundboard: 16 Pads mit Drums, Bass und Party-Effekten (Hupe, Laser, Scratch). Dazu eine Klaviertonleiter und eigene Aufnahmen. Baue einen Loop mit bis zu 8 Kanälen, schalte sie beim Drop stumm, spiele mit Filter und Echo und teile den Beat als Link.",
-        "fr": "Une table de DJ : 16 pads de batterie, basse et effets de fête (klaxon, laser, scratch). Jouez une gamme de piano et enregistrez vos propres sons. Construisez une boucle jusqu'à 8 pistes, coupez-les au drop, jouez avec le filtre et l'écho, et partagez votre rythme en lien."
+        "en": "A DJ soundboard: 16 pads of drums, bass and party effects (air horn, laser, scratch). Play a piano octave, record your own sounds and give each one effects (pitch, reverb, drive, reverse…). Build a loop with up to 8 channels, mute them on the drop, play with filter and echo, and share your beat as a link.",
+        "es": "Una mesa de DJ: 16 pads de batería, bajo y efectos de fiesta (bocina, láser, scratch). Toca una octava de piano, graba tus propios sonidos y ponle efectos a cada uno (tono, reverberación, distorsión, al revés…). Arma un bucle de hasta 8 canales, silencíalos en el drop, juega con el filtro y el eco, y comparte tu ritmo con un enlace.",
+        "de": "Ein DJ-Soundboard: 16 Pads mit Drums, Bass und Party-Effekten (Hupe, Laser, Scratch). Dazu eine Klavieroktave, eigene Aufnahmen und Effekte für jeden Klang (Tonhöhe, Hall, Verzerrung, rückwärts…). Baue einen Loop mit bis zu 8 Kanälen, schalte sie beim Drop stumm, spiele mit Filter und Echo und teile den Beat als Link.",
+        "fr": "Une table de DJ : 16 pads de batterie, basse et effets de fête (klaxon, laser, scratch). Jouez une octave de piano, enregistrez vos propres sons et donnez des effets à chacun (hauteur, réverb, saturation, à l'envers…). Construisez une boucle jusqu'à 8 pistes, coupez-les au drop, jouez avec le filtre et l'écho, et partagez votre rythme en lien."
       },
       "path": "games/beat-pads/",
       "rules": "games/beat-pads/rules.html",

@@ -1,10 +1,11 @@
-// Beat Pads: a DJ-style soundboard. 16 synthesized pads, a piano scale and a
-// row of pads you record yourself, played by tap, click or keyboard, plus a
-// loop recorder with up to 8 channels that travel in the link.
+// Beat Pads: a DJ-style soundboard. 16 synthesized pads, a chromatic piano
+// octave and a row of pads you record yourself, each with its own effects,
+// played by tap, click or keyboard, plus a loop recorder with up to 8
+// channels. Loop, tempo and effects travel in the link.
 (function () {
   "use strict";
   const t = I18N.t;
-  const { voices, pianoKeys, click } = BeatSounds;
+  const { voices, pianoKeys, pianoSharps, click } = BeatSounds;
   const BAR = 16;                 // 16th notes per bar
   const LENGTHS = [1, 2, 4];      // channel lengths in bars
   const DEFAULT_BARS = 2;
@@ -12,16 +13,26 @@
   const CUSTOM = 4;               // recordable pads
   const MAX_REC = 5;              // seconds per recorded sound
   const LOOKAHEAD = 0.12;         // seconds of audio scheduled ahead
+  const HAT = 3, OPEN_HAT = 4;    // a closed hat cuts the open hat, like on a real kit
 
-  // Every playable sound has an index: 0–15 pads, 16–23 piano, 24–27 your sounds.
-  const PIANO0 = voices.length, CUSTOM0 = PIANO0 + pianoKeys.length, NSOUNDS = CUSTOM0 + CUSTOM;
+  // Every playable sound has a fixed index (kept stable for old links):
+  // 0–15 pads, 16–23 piano white keys, 24–27 your sounds, 28–32 piano black keys.
+  const PIANO0 = 16, CUSTOM0 = 24, SHARP0 = 28, NSOUNDS = 33;
+  const synth = (i) => i < PIANO0 ? voices[i] : i < CUSTOM0 ? pianoKeys[i - PIANO0] : i >= SHARP0 ? pianoSharps[i - SHARP0] : null;
+  const isCustom = (i) => i >= CUSTOM0 && i < SHARP0;
   // Physical keys (KeyboardEvent.code), so the blocks work on any layout.
+  // The piano's black keys sit on the row below the white ones, like a tracker.
   const CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "KeyQ", "KeyW", "KeyE", "KeyR",
                  "KeyA", "KeyS", "KeyD", "KeyF", "KeyZ", "KeyX", "KeyC", "KeyV",
                  "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal",
-                 "KeyG", "KeyH", "KeyJ", "KeyK"];
+                 "KeyG", "KeyH", "KeyJ", "KeyK",
+                 "KeyT", "KeyY", "KeyI", "KeyO", "KeyP"];
   const DEFAULT_CAPS = { Minus: "-", Equal: "=" };
   const keyLabel = (i) => DEFAULT_CAPS[CODES[i]] || CODES[i].replace(/^(Digit|Key)/, "");
+  const soundName = (i) => i < PIANO0 ? t("bpPads")[i]
+    : i < CUSTOM0 ? `${t("bpPiano")} ${t("bpNotes")[i - PIANO0]}`
+    : i < SHARP0 ? t("bpCustomName", i - CUSTOM0 + 1)
+    : `${t("bpPiano")} ${t("bpSharps")[i - SHARP0]}`;
 
   function el(tag, attrs = {}, ...kids) {
     const e = document.createElement(tag);
@@ -37,14 +48,30 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const mod = (a, b) => ((a % b) + b) % b;
 
-  // ---- Channels, tempo and loop come from the link ----
+  // ---- Effects per sound ----
+  // Each effect is stored as a small whole number so it fits one base-32 character in the link.
+  const FX = [
+    { id: "pitch", label: "bpPitch", min: -12, max: 12, def: 0, fmt: (v) => (v > 0 ? "+" : "") + v },
+    { id: "level", label: "bpLevel", min: 0, max: 15, def: 10, fmt: (v) => `${v * 10}%` },
+    { id: "pan", label: "bpPan", min: -5, max: 5, def: 0, fmt: (v) => v === 0 ? "C" : (v < 0 ? "L" : "R") + Math.abs(v * 20) },
+    { id: "drive", label: "bpDrive", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
+    { id: "verb", label: "bpReverb", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
+    { id: "echo", label: "bpEcho", min: 0, max: 10, def: 0, fmt: (v) => `${v * 10}%` },
+    { id: "rev", label: "bpReverse", min: 0, max: 1, def: 0, toggle: true },
+  ];
+  const fxDefault = () => Object.fromEntries(FX.map((f) => [f.id, f.def]));
+  const fxIsDefault = (fx) => FX.every((f) => fx[f.id] === f.def);
+
+  // ---- Channels, tempo, effects come from the link ----
   let nextId = 1;
   const channel = (bars = DEFAULT_BARS, muted = false, hits = []) => ({ id: nextId++, bars, muted, hits });
   const hash = new URLSearchParams(location.hash.slice(1));
   const state = {
     bpm: clamp(Number(hash.get("b")) || 110, 60, 180),
     channels: decodeChannels(hash),
+    fx: decodeFx(hash.get("f") || ""),
     sel: 0,
+    fxSound: 0,                   // the sound the Effects panel edits (the last one played)
     playing: false, recording: false,
     volume: 0.8, filter: 1, echo: false, metronome: true,
     history: [],                  // [{ ch, hit }] for undo
@@ -52,22 +79,24 @@
   };
   const sel = () => state.channels[state.sel];
   const steps = (ch) => ch.bars * BAR;
+  const fxOf = (i) => state.fx[i] || fxDefault();
 
-  // Link format: c=<channel>.<channel>…, each "<bars><- or x for muted><hits>",
-  // a hit being 3 base-32 characters of step*32+sound. Old links used l= (one 2-bar channel).
+  // Link format: k=<channel>.<channel>…, each "<bars><- or x for muted><hits>",
+  // a hit being 3 base-32 characters of step*64+sound.
+  // Older links: c= (same, step*32+sound) and l= (one 2-bar channel, step*16+pad).
   function encodeChannels() {
     return state.channels.map((ch) => ch.bars + (ch.muted ? "x" : "-") +
-      ch.hits.map((h) => (h.step * 32 + h.sound).toString(32).padStart(3, "0")).join("")).join(".");
+      ch.hits.map((h) => (h.step * 64 + h.sound).toString(32).padStart(3, "0")).join("")).join(".");
   }
   function decodeChannels(p) {
-    const out = [];
-    for (const part of (p.get("c") || "").split(".").slice(0, MAX_CHANNELS)) {
+    const out = [], mult = p.get("k") != null ? 64 : 32;
+    for (const part of (p.get("k") ?? p.get("c") ?? "").split(".").slice(0, MAX_CHANNELS)) {
       const m = /^([0-9])([-x])([0-9a-v]*)$/.exec(part);
       if (!m) continue;
       const bars = LENGTHS.includes(Number(m[1])) ? Number(m[1]) : DEFAULT_BARS;
       const hits = [];
       for (let i = 0; i + 2 < m[3].length; i += 3) {
-        const v = parseInt(m[3].slice(i, i + 3), 32), step = Math.floor(v / 32), sound = v % 32;
+        const v = parseInt(m[3].slice(i, i + 3), 32), step = Math.floor(v / mult), sound = v % mult;
         if (step < bars * BAR && sound < NSOUNDS) hits.push({ step, sound });
       }
       out.push(channel(bars, m[2] === "x", hits));
@@ -83,14 +112,66 @@
     }
     return out.length ? out : [channel()];
   }
+  // f=: per sound, 2 characters of sound index then one character per effect (value - min).
+  function encodeFx() {
+    return Object.entries(state.fx).filter(([, fx]) => !fxIsDefault(fx)).map(([i, fx]) =>
+      Number(i).toString(32).padStart(2, "0") + FX.map((f) => (fx[f.id] - f.min).toString(32)).join("")).join("");
+  }
+  function decodeFx(s) {
+    const out = {}, w = 2 + FX.length;
+    for (let k = 0; k + w <= s.length; k += w) {
+      const i = parseInt(s.slice(k, k + 2), 32);
+      if (!(i >= 0 && i < NSOUNDS)) continue;
+      const fx = {};
+      FX.forEach((f, j) => { const v = parseInt(s[k + 2 + j], 32) + f.min; fx[f.id] = Number.isNaN(v) ? f.def : clamp(v, f.min, f.max); });
+      out[i] = fx;
+    }
+    return out;
+  }
   function syncHash() {
     const p = new URLSearchParams({ b: state.bpm });
-    if (state.channels.some((ch) => ch.hits.length) || state.channels.length > 1) p.set("c", encodeChannels());
+    if (state.channels.some((ch) => ch.hits.length) || state.channels.length > 1) p.set("k", encodeChannels());
+    const f = encodeFx();
+    if (f) p.set("f", f);
     history.replaceState(null, "", "#" + p.toString());
   }
 
-  // ---- Audio graph: voices -> filter -> (dry + echo) -> volume -> limiter ----
-  let ctx, bus, lp, echoSend, master, delayNode;
+  // ---- Sounds rendered to buffers once, so every one can be pitched, reversed and shaped ----
+  const RATE = 44100, buffers = [], reversed = [];
+  let rendered = false;
+  async function renderAll() {
+    try {
+      for (let i = 0; i < NSOUNDS; i++) {
+        const v = synth(i);
+        if (!v) continue;
+        const oc = new OfflineAudioContext(1, RATE * 2, RATE);
+        v.play(oc, oc.destination, 0);
+        buffers[i] = trimTail(await oc.startRendering());
+      }
+      rendered = true;
+    } catch (e) { /* fall back to live synthesis */ }
+  }
+  function trimTail(b) {
+    const d = b.getChannelData(0);
+    let end = d.length;
+    while (end > 1 && Math.abs(d[end - 1]) < 1e-4) end--;
+    const out = new AudioBuffer({ length: Math.max(1, end), sampleRate: b.sampleRate, numberOfChannels: 1 });
+    out.copyToChannel(d.slice(0, end), 0);
+    return out;
+  }
+  function bufferOf(i, rev) {
+    const b = isCustom(i) ? state.custom[i - CUSTOM0] : buffers[i];
+    if (!b || !rev) return b;
+    if (reversed[i] && reversed[i].src === b) return reversed[i].buf;
+    const d = b.getChannelData(0).slice().reverse();
+    const r = new AudioBuffer({ length: d.length, sampleRate: b.sampleRate, numberOfChannels: 1 });
+    r.copyToChannel(d, 0);
+    reversed[i] = { src: b, buf: r };
+    return r;
+  }
+
+  // ---- Audio graph: sounds -> filter -> (dry + echo) -> volume -> limiter, plus reverb ----
+  let ctx, bus, lp, echoSend, master, delayNode, reverb, openHat = null;
   // Echo follows the tempo: a dotted eighth, the classic DJ delay.
   const echoTime = () => Math.min(0.99, (60 / state.bpm) * 0.75);
   function audio() {
@@ -108,6 +189,15 @@
     bus.connect(lp); lp.connect(master);
     lp.connect(echoSend); echoSend.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(master);
     master.connect(limiter); limiter.connect(ctx.destination);
+    // Reverb: a convolver with a made-up 2.5 s room (decaying stereo noise).
+    reverb = ctx.createConvolver();
+    const len = Math.round(ctx.sampleRate * 2.5), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    reverb.buffer = ir;
+    reverb.connect(bus);
     applyMix();
     return ctx;
   }
@@ -120,16 +210,41 @@
     lp.Q.setTargetAtTime(state.filter > 0.98 ? 0.7 : 6, now, 0.03);
     echoSend.gain.setTargetAtTime(state.echo ? 0.45 : 0, now, 0.02);
   }
+  const driveCurves = {};
+  function driveCurve(d) {
+    if (driveCurves[d]) return driveCurves[d];
+    const k = 1 + d * 3, c = new Float32Array(1024), norm = Math.tanh(k);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(k * x) / norm; }
+    return (driveCurves[d] = c);
+  }
   function playSound(i, when) {
-    if (i < PIANO0) voices[i].play(ctx, bus, when);
-    else if (i < CUSTOM0) pianoKeys[i - PIANO0].play(ctx, bus, when);
-    else {
-      const buf = state.custom[i - CUSTOM0];
-      if (!buf) return;
-      const s = ctx.createBufferSource(), g = ctx.createGain();
-      s.buffer = buf; g.gain.value = 0.9;
-      s.connect(g); g.connect(bus); s.start(when);
+    const fx = fxOf(i);
+    const buf = rendered || isCustom(i) ? bufferOf(i, fx.rev) : null;
+    if (isCustom(i) && !buf) return;
+    // Per-sound chain: source (pitch) -> drive -> level -> pan -> bus, with reverb and echo sends.
+    const out = ctx.createGain();
+    out.gain.value = fx.level / 10 * (isCustom(i) ? 0.9 : 1);
+    let head = out;
+    if (fx.drive) {
+      const sh = ctx.createWaveShaper();
+      sh.curve = driveCurve(fx.drive); sh.oversample = "2x";
+      sh.connect(out); head = sh;
     }
+    let tail = out;
+    if (fx.pan && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = fx.pan / 5; out.connect(p); tail = p;
+    }
+    tail.connect(bus);
+    if (fx.verb) { const s = ctx.createGain(); s.gain.value = fx.verb / 10; tail.connect(s); s.connect(reverb); }
+    if (fx.echo) { const s = ctx.createGain(); s.gain.value = fx.echo / 10 * 0.8; tail.connect(s); s.connect(delayNode); }
+    if (i === HAT && openHat) { openHat.gain.setTargetAtTime(0, when, 0.01); openHat = null; }
+    if (i === OPEN_HAT) openHat = out;
+    if (buf) {
+      const s = ctx.createBufferSource();
+      s.buffer = buf; s.playbackRate.value = Math.pow(2, fx.pitch / 12);
+      s.connect(head); s.start(when);
+    } else synth(i).play(ctx, head, when); // buffers not rendered yet
   }
 
   // ---- Markup: pads, your sounds, piano ----
@@ -137,6 +252,7 @@
   function playable(b, i) {
     b.addEventListener("pointerdown", (e) => { if (e.button > 0) return; e.preventDefault(); hit(i); });
     b.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hit(i); } });
+    b.dataset.sound = i;
     return (soundEls[i] = b);
   }
   const padEls = voices.map((v, i) => playable(el("button", { class: "pad", type: "button", "data-group": v.group },
@@ -155,9 +271,17 @@
   });
   const customRow = el("div", { class: "custom-row", role: "group", "aria-label": t("bpCustom") }, ...slots.map((s) => s.box));
 
-  const pianoEls = pianoKeys.map((_, k) => playable(el("button", { class: "piano-key", type: "button", "aria-label": t("bpNotes")[k] },
+  const whiteEls = pianoKeys.map((_, k) => playable(el("button", { class: "piano-key", type: "button", "aria-label": t("bpNotes")[k] },
     el("span", { class: "note" }, t("bpNotes")[k]), el("span", { class: "key" }, keyLabel(PIANO0 + k))), PIANO0 + k));
-  const piano = el("div", { class: "piano", role: "group", "aria-label": t("bpPiano") }, ...pianoEls);
+  // Black keys sit between white keys 0|1, 1|2, 3|4, 4|5 and 5|6.
+  const blackEls = pianoSharps.map((_, k) => {
+    const b = playable(el("button", { class: "piano-key black", type: "button", "aria-label": t("bpSharps")[k] },
+      el("span", { class: "key" }, keyLabel(SHARP0 + k))), SHARP0 + k);
+    b.style.left = `calc(10px + (100% - 20px) * ${[1, 2, 4, 5, 6][k] / 8} - 3.25%)`;
+    return b;
+  });
+  const piano = el("div", { class: "piano", role: "group", "aria-label": t("bpPiano") },
+    el("div", { class: "whites" }, ...whiteEls), ...blackEls);
 
   // Show the real key caps for this keyboard layout (e.g. A instead of Q on AZERTY).
   if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
@@ -169,7 +293,7 @@
     }).catch(() => {});
   }
 
-  const strip = el("div", { class: "strip", "aria-hidden": "true" });
+  const lanes = el("div", { class: "lanes" });
   const playBtn = el("button", { class: "btn primary", onclick: togglePlay }, t("bpPlay"));
   const recBtn = el("button", { class: "btn", onclick: toggleRec }, t("bpRec"));
   const undoBtn = el("button", { class: "btn", onclick: undo }, t("bpUndo"));
@@ -177,7 +301,7 @@
   const fsBtn = el("button", { class: "btn", onclick: present }, t("fullscreen"));
   const stage = el("section", { class: "stage" },
     el("div", { class: "deck" }, grid, customRow, piano),
-    strip,
+    lanes,
     el("div", { class: "buttons" }, playBtn, recBtn, undoBtn, clearBtn, fsBtn),
     el("p", { class: "hint" }, t("bpTapHint")));
 
@@ -185,16 +309,40 @@
     const out = el("output", {}, fmt(value));
     const inp = el("input", { type: "range", min, max, step, value, "aria-label": label });
     inp.addEventListener("input", () => { const v = Number(inp.value); out.textContent = fmt(v); onInput(v); });
-    return el("label", { class: "field" }, label, el("span", { class: "range" }, inp, out));
+    const field = el("label", { class: "field" }, label, el("span", { class: "range" }, inp, out));
+    field.set = (v) => { inp.value = v; out.textContent = fmt(v); };
+    return field;
   }
   const tempo = slider(t("bpTempo"), 60, 180, 1, state.bpm, (v) => `${v}`, setBpm);
   const vol = slider(t("bpVolume"), 0, 1, 0.01, state.volume, (v) => `${Math.round(v * 100)}%`, (v) => { state.volume = v; applyMix(); });
   const filt = slider(t("bpFilter"), 0, 1, 0.01, state.filter, (v) => `${Math.round(v * 100)}%`, (v) => { state.filter = v; applyMix(); });
   const echoBox = el("input", { type: "checkbox", onchange: () => { state.echo = echoBox.checked; applyMix(); } });
   const clickBox = el("input", { type: "checkbox", checked: true, onchange: () => { state.metronome = clickBox.checked; } });
-  const sound = el("div", { class: "panel" }, el("h2", {}, t("bpSound")),
-    vol, filt, el("label", { class: "field" }, t("bpEcho"), echoBox),
+  const sound = el("div", { class: "panel" }, el("h2", {}, t("bpMaster")),
+    vol, filt, el("label", { class: "field" }, t("bpEchoAll"), echoBox),
     el("p", { class: "hint" }, t("bpCustomHint")));
+
+  // Effects panel: edits the sound picked in the list, which follows the last sound played.
+  const fxPick = el("select", { "aria-label": t("bpFxFor"), onchange: () => { state.fxSound = Number(fxPick.value); drawFx(); } },
+    el("optgroup", { label: t("bpPadsLabel") }, ...voices.map((_, i) => el("option", { value: i }, soundName(i)))),
+    el("optgroup", { label: t("bpPiano") }, ...[16, 28, 17, 29, 18, 19, 30, 20, 31, 21, 32, 22, 23]
+      .map((i) => el("option", { value: i }, soundName(i)))),
+    el("optgroup", { label: t("bpCustom") }, ...slots.map((_, k) => el("option", { value: CUSTOM0 + k }, soundName(CUSTOM0 + k)))));
+  const fxFields = FX.map((f) => {
+    if (f.toggle) {
+      const box = el("input", { type: "checkbox", onchange: () => setFx(f.id, box.checked ? 1 : 0) });
+      const field = el("label", { class: "field" }, t(f.label), box);
+      field.set = (v) => { box.checked = !!v; };
+      return field;
+    }
+    return slider(t(f.label), f.min, f.max, 1, f.def, f.fmt, (v) => setFx(f.id, v));
+  });
+  const fxPanel = el("div", { class: "panel" }, el("h2", {}, t("bpEffects")),
+    el("label", { class: "field" }, t("bpFxFor"), fxPick), ...fxFields,
+    el("div", { class: "buttons", style: "justify-content:space-between;align-items:center;margin-top:.4rem" },
+      el("button", { class: "btn", onclick: () => hit(state.fxSound) }, t("bpFxTry")),
+      el("button", { class: "btn", onclick: resetFx }, t("bpFxReset"))),
+    el("p", { class: "hint" }, t("bpFxHint")));
 
   const channelList = el("ul", { class: "channels" });
   const addBtn = el("button", { class: "btn", onclick: addChannel }, t("bpAddChannel"));
@@ -222,11 +370,27 @@
       el("h1", {}, "🎛️ " + t("bpTitle")),
       el("div", { class: "topbar-right" }, I18N.selector(),
         el("button", { class: "btn", onclick: openRules }, "📖 " + t("howToPlay")))),
-    el("main", { class: "layout" }, stage, el("aside", { class: "side" }, loopPanel, sound)),
+    el("main", { class: "layout" }, stage, el("aside", { class: "side" }, loopPanel, fxPanel, sound)),
     dialog);
   document.title = t("bpTitle") + " · " + t("portalTitle");
 
   function say(msg, kind = "") { feedback.className = "feedback " + kind; feedback.textContent = msg; }
+
+  // ---- Effects ----
+  function setFx(id, v) {
+    const i = state.fxSound, fx = { ...fxOf(i), [id]: v };
+    if (fxIsDefault(fx)) delete state.fx[i]; else state.fx[i] = fx;
+    markFx(); syncHash();
+  }
+  function resetFx() { delete state.fx[state.fxSound]; drawFx(); syncHash(); }
+  function drawFx() {
+    const fx = fxOf(state.fxSound);
+    fxPick.value = state.fxSound;
+    FX.forEach((f, j) => fxFields[j].set(fx[f.id]));
+    soundEls.forEach((b) => b.classList.toggle("editing", Number(b.dataset.sound) === state.fxSound));
+    markFx();
+  }
+  function markFx() { soundEls.forEach((b, i) => b.classList.toggle("has-fx", !!state.fx[i])); }
 
   // ---- Playing ----
   const flashTimers = new Map();
@@ -238,7 +402,8 @@
   function hit(i) {
     const c = audio();
     flash(soundEls[i]);
-    if (i >= CUSTOM0 && !state.custom[i - CUSTOM0]) { say(t("bpEmptySlot")); return; }
+    if (state.fxSound !== i) { state.fxSound = i; drawFx(); }
+    if (isCustom(i) && !state.custom[i - CUSTOM0]) { say(t("bpEmptySlot")); return; }
     playSound(i, c.currentTime);
     if (state.recording && state.playing) record(i, c.currentTime);
   }
@@ -257,7 +422,7 @@
     state.history.push({ ch, hit: h });
     // Already heard live: don't play it again if that step hasn't been scheduled yet.
     if (n >= nextN) skip.add(`${n}:${ch.id}:${sound}`);
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
   }
 
   function schedule() {
@@ -283,10 +448,11 @@
     if (!state.playing) return;
     while (visualQueue.length && visualQueue[0].when <= ctx.currentTime) {
       const v = visualQueue.shift();
-      strip.querySelector(".now")?.classList.remove("now");
-      strip.children[v.n % steps(sel())]?.classList.add("now");
+      showPlayhead(v.n);
       v.sounds.forEach((s) => flash(soundEls[s]));
-      v.chans.forEach((id) => { const row = channelList.querySelector(`[data-id="${id}"]`); if (row) flash(row, 90); });
+      v.chans.forEach((id) => {
+        for (const node of document.querySelectorAll(`[data-ch="${id}"]`)) flash(node, 90);
+      });
     }
     requestAnimationFrame(draw);
   }
@@ -303,7 +469,7 @@
   function stop() {
     state.playing = false; state.recording = false;
     clearInterval(timer);
-    strip.querySelector(".now")?.classList.remove("now");
+    showPlayhead(-1);
     drawTransport();
   }
   function togglePlay() { state.playing ? stop() : play(); }
@@ -324,22 +490,23 @@
     const last = state.history.pop();
     if (last) last.ch.hits = last.ch.hits.filter((x) => x !== last.hit);
     else sel().hits.pop();
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
   }
   function clear() {
     const ch = sel();
     ch.hits = [];
     state.history = state.history.filter((h) => h.ch !== ch);
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
     say(t("bpCleared"));
   }
 
   // ---- Channels ----
+  function select(i) { state.sel = i; drawChannels(); drawLanes(); }
   function addChannel() {
     if (state.channels.length >= MAX_CHANNELS) return;
     state.channels.push(channel());
     state.sel = state.channels.length - 1;
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
   }
   function removeChannel(ch) {
     if (state.channels.length <= 1) return;
@@ -347,7 +514,7 @@
     state.channels.splice(i, 1);
     state.history = state.history.filter((h) => h.ch !== ch);
     if (state.sel >= i && state.sel > 0) state.sel--;
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
   }
   function setLength(ch, bars) {
     const old = steps(ch);
@@ -359,22 +526,21 @@
       for (let off = old; off < len; off += old) for (const h of base) ch.hits.push({ step: h.step + off, sound: h.sound });
     } else ch.hits = ch.hits.filter((h) => h.step < len);
     state.history = state.history.filter((h) => h.ch !== ch);
-    drawChannels(); drawStrip(); syncHash();
+    drawChannels(); drawLanes(); syncHash();
   }
+  function toggleMute(ch) { ch.muted = !ch.muted; drawChannels(); drawLanes(); syncHash(); }
   function drawChannels() {
     channelList.replaceChildren(...state.channels.map((ch, i) => {
-      const pick = el("button", { class: "ch-pick", type: "button", "aria-pressed": String(i === state.sel),
-        onclick: () => { state.sel = i; drawChannels(); drawStrip(); } },
+      const pick = el("button", { class: "ch-pick", type: "button", "aria-pressed": String(i === state.sel), onclick: () => select(i) },
         el("strong", {}, t("bpChannel", i + 1)), el("span", {}, t("bpSteps", ch.hits.length)));
       const len = el("select", { "aria-label": t("bpLength"), onchange: () => setLength(ch, Number(len.value)) },
         ...LENGTHS.map((b) => el("option", { value: b }, t("bpBars", b))));
       len.value = ch.bars;
       const mute = el("button", { class: "icon-btn ch-mute", type: "button", "aria-pressed": String(ch.muted),
-        title: t("bpMute"), "aria-label": t("bpMute"),
-        onclick: () => { ch.muted = !ch.muted; drawChannels(); syncHash(); } }, ch.muted ? "🔇" : "🔊");
+        title: t("bpMute"), "aria-label": t("bpMute"), onclick: () => toggleMute(ch) }, ch.muted ? "🔇" : "🔊");
       const rm = el("button", { class: "icon-btn", type: "button", title: t("bpRemove"), "aria-label": t("bpRemove"),
         disabled: state.channels.length <= 1, onclick: () => removeChannel(ch) }, "✕");
-      return el("li", { class: "ch" + (i === state.sel ? " sel" : "") + (ch.muted ? " muted" : ""), "data-id": ch.id },
+      return el("li", { class: "ch" + (i === state.sel ? " sel" : "") + (ch.muted ? " muted" : ""), "data-ch": ch.id },
         pick, len, mute, rm);
     }));
     addBtn.disabled = state.channels.length >= MAX_CHANNELS;
@@ -387,15 +553,38 @@
     recBtn.textContent = state.recording ? t("bpRecOn") : t("bpRec");
     recBtn.classList.toggle("rec-on", state.recording);
     recBtn.setAttribute("aria-pressed", String(state.recording));
-    strip.classList.toggle("rec", state.recording);
+    lanes.classList.toggle("rec", state.recording);
   }
-  function drawStrip() {
-    const ch = sel(), len = steps(ch), used = new Set(ch.hits.map((h) => h.step));
-    if (strip.children.length !== len) {
-      strip.replaceChildren(...Array.from({ length: len }, () => el("span")));
-      strip.style.gridTemplateColumns = `repeat(${len}, 1fr)`;
-    }
-    [...strip.children].forEach((s, i) => s.classList.toggle("has", used.has(i)));
+  // One lane per channel, all on the same time scale (the longest channel).
+  // A shorter channel shows its pattern repeating, dimmed, after its first pass.
+  let span = BAR, playCol = -1;
+  function drawLanes() {
+    span = Math.max(...state.channels.map(steps));
+    lanes.style.setProperty("--cols", span);
+    lanes.replaceChildren(...state.channels.map((ch, i) => {
+      const len = steps(ch), used = new Set(ch.hits.map((h) => h.step));
+      const cells = el("div", { class: "cells" }, ...Array.from({ length: span }, (_, c) => {
+        const cls = [];
+        if (used.has(c % len)) cls.push("has");
+        if (c >= len) cls.push("echo");
+        if (c % BAR === 0) cls.push("bar");
+        return el("span", cls.length ? { class: cls.join(" ") } : {});
+      }));
+      return el("div", { class: "lane" + (i === state.sel ? " sel" : "") + (ch.muted ? " muted" : ""), "data-ch": ch.id,
+        title: t("bpChannel", i + 1), onclick: () => select(i) },
+        el("button", { class: "lane-mute", type: "button", "aria-label": `${t("bpMute")} ${t("bpChannel", i + 1)}`,
+          "aria-pressed": String(ch.muted), onclick: (e) => { e.stopPropagation(); toggleMute(ch); } }, String(i + 1)),
+        cells);
+    }));
+    const c = playCol; playCol = -1; showPlayhead(c);
+  }
+  function showPlayhead(n) {
+    const col = n < 0 ? -1 : n % span;
+    if (col === playCol) return;
+    lanes.querySelectorAll(".now").forEach((s) => s.classList.remove("now"));
+    playCol = col;
+    if (col < 0) return;
+    for (const lane of lanes.children) lane.lastChild.children[col]?.classList.add("now");
   }
 
   // ---- Your sounds: recorded from the microphone, kept in this browser ----
@@ -555,14 +744,18 @@
   window.addEventListener("blur", () => held.clear());
   window.addEventListener("hashchange", () => {
     const h = new URLSearchParams(location.hash.slice(1));
-    if ((h.get("c") || "") === encodeChannels()) return;
-    state.channels = decodeChannels(h); state.sel = 0; state.history = [];
-    drawChannels(); drawStrip();
+    if ((h.get("k") || "") !== encodeChannels()) {
+      state.channels = decodeChannels(h); state.sel = 0; state.history = [];
+      drawChannels(); drawLanes();
+    }
+    if ((h.get("f") || "") !== encodeFx()) { state.fx = decodeFx(h.get("f") || ""); drawFx(); }
   });
 
   drawTransport();
   drawChannels();
-  drawStrip();
+  drawLanes();
   drawSlots();
+  drawFx();
   loadSounds();
+  renderAll();
 })();
